@@ -31,16 +31,16 @@ export default defineConfig(() => {
         injectRegister: 'auto',
         includeAssets: ['apple-touch-icon.png', 'acc_logo.svg', 'acc_logo.jpg'],
         manifest: {
-          name: 'Achievers Club Community (ACC) & WePlay Party Club',
-          short_name: 'ACC WePlay',
-          description: 'Official ACC portal & WePlay Party Club, Voice Rooms, Multiplayer Games, SWIS 3.30% Commission & Digital ID Cards.',
+          name: 'ACC GAMING INDIA',
+          short_name: 'ACC GAMING',
+          description: 'ACC GAMING INDIA — Explore various fun multiplayer games, live voice rooms, party hub & social gaming.',
           start_url: './',
           scope: './',
           display: 'standalone',
           orientation: 'portrait-primary',
-          theme_color: '#2874f0',
-          background_color: '#f1f2f4',
-          categories: ['social', 'games', 'finance'],
+          theme_color: '#6d28d9',
+          background_color: '#f5f3ff',
+          categories: ['games', 'social', 'entertainment'],
           icons: [
             {
               src: 'pwa-192x192.png',

@@ -22,7 +22,6 @@ import {
   BookOpen,
   Send,
   Mail,
-  FileText,
   ChevronDown,
   MoreHorizontal,
   Users,
@@ -54,6 +53,7 @@ interface HeaderProps {
   referralSponsor?: Member | null;
   onNavigateToIdCard?: () => void;
   onOpenBgCustomizer?: () => void;
+  onOpenGamingAuth?: (tab: 'register' | 'login', contextLabel?: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -64,6 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
   referralSponsor,
   onNavigateToIdCard,
   onOpenBgCustomizer,
+  onOpenGamingAuth,
 }) => {
   const [currentTime, setCurrentTime] = useState<string>('');
   const [currentDate, setCurrentDate] = useState<string>('');
@@ -124,49 +125,35 @@ export const Header: React.FC<HeaderProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [moreMenuOpen, mobileMenuOpen, showNotificationDrawer, showAdminChatModal]);
 
-  // Standout Website Features & Highlights (वेबसाइट की खासियतें)
+  // Standout Platform Features & Highlights (ACC GAMING INDIA)
   const websiteFeatures = [
     {
       badge: 'खासियत 1',
-      tag: '3.30% फिक्स कमीशन',
-      title: '⚡ SWIS रिचार्ज इनकम',
-      desc: 'सभी मोबाइल & DTH रिचार्ज पर सीधा 3.30% फिक्स्ड कमीशन',
-      color: 'bg-emerald-600',
+      tag: 'HD Live Audio Stage',
+      title: '🎙️ लाइव वॉइस रूम्स',
+      desc: 'दोस्तों के साथ लाइव माइक, अंताक्षरी और पार्टी चैट स्टेज',
+      color: 'bg-violet-600',
     },
     {
       badge: 'खासियत 2',
-      tag: '₹150 डायरेक्ट पेआउट',
-      title: '👥 TWIS रेफरल अर्निंग',
-      desc: 'प्रति छात्र रेफरल पर सीधा ₹150 बैंक या UPI में',
+      tag: '9+ Party Games',
+      title: "🕵️ Who's the Spy & Ludo",
+      desc: 'Space Werewolf, Oh My Card, Bingo, Mic Grab, Crazy Alpaca & Jackaroo',
       color: 'bg-blue-600',
     },
     {
       badge: 'खासियत 3',
-      tag: 'माता-पिता का UPI मान्य',
-      title: '💳 पेरेंट्स अकाउंट सपोर्ट',
-      desc: 'खुद का बैंक न होने पर छात्र अपने माता-पिता के UPI में लें पेआउट',
-      color: 'bg-purple-600',
+      tag: '₹0 Free Gaming ID',
+      title: '🎮 फ्री गेमिंग रजिस्ट्रेशन',
+      desc: 'सिर्फ गेमिंग यूज़र के लिए फ्री पास + 500 स्टार्टर कॉइन्स',
+      color: 'bg-emerald-600',
     },
     {
       badge: 'खासियत 4',
-      tag: 'लाइफटाइम 🆔 कार्ड',
-      title: '🆔 प्रमाणित डिजिटल ID',
-      desc: 'ISO 9001:2015 मान्यता प्राप्त दोतरफा फुल HD डिजिटल ID कार्ड',
+      tag: 'accindia.github.io',
+      title: '💼 SWIS / TWIS अर्निंग पोर्टल',
+      desc: 'SWIS (3.30% बचत) व TWIS (₹150 रेफरल) के लिए असली प्लेटफॉर्म पर जाएं',
       color: 'bg-amber-600',
-    },
-    {
-      badge: 'खासियत 5',
-      tag: 'वेरिफाइड APK लिंक',
-      title: '📱 Real App APK डिलीवरी',
-      desc: 'एडमिन द्वारा अधिकृत ऑफिशियल Android एप्लीकेशन सीधा प्राप्त करें',
-      color: 'bg-cyan-700',
-    },
-    {
-      badge: 'खासियत 6',
-      tag: '₹249 वन-टाइम फीस',
-      title: '🔥 Zero Investment Work',
-      desc: 'मात्र ₹249 लाइफटाइम एक्टिवेशन, कोई मासिक शुल्क नहीं',
-      color: 'bg-red-600',
     },
   ];
 
@@ -270,7 +257,21 @@ export const Header: React.FC<HeaderProps> = ({
   }, [currentUser?.accId]);
 
   const handleNavClick = (id: ActiveWindow) => {
-    if (currentUser && (id === 'home' || id === 'login')) {
+    if (!currentUser && id === 'club') {
+      if (onOpenGamingAuth) {
+        onOpenGamingAuth('register', '🎙️ लाइव वॉइस रूम & गेम्स');
+        return;
+      }
+    }
+    if (!currentUser && id === 'register' && onOpenGamingAuth) {
+      onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन');
+      return;
+    }
+    if (!currentUser && id === 'login' && onOpenGamingAuth) {
+      onOpenGamingAuth('login', '🔑 गेमिंग यूज़र लॉगिन');
+      return;
+    }
+    if (currentUser && id === 'login') {
       setActiveWindow('dashboard');
       return;
     }
@@ -288,42 +289,42 @@ export const Header: React.FC<HeaderProps> = ({
   const primaryNavItems = currentUser
     ? [
         {
+          id: 'home' as ActiveWindow,
+          label: 'गेम्स होम',
+          icon: <Gamepad2 className="w-3.5 h-3.5" />,
+          colorClass: 'from-violet-600 to-fuchsia-600 text-white',
+        },
+        {
           id: 'dashboard' as ActiveWindow,
           label: 'डैशबोर्ड',
           icon: <LayoutDashboard className="w-3.5 h-3.5" />,
           colorClass: 'from-[#2874f0] to-blue-700 text-white',
         },
         {
-          id: 'chat' as ActiveWindow,
-          label: 'ACC चैट',
-          icon: <MessageCircle className="w-3.5 h-3.5" />,
-          colorClass: 'from-amber-400 via-orange-500 to-amber-600 text-slate-950 font-black',
-        },
-        {
           id: 'club' as ActiveWindow,
-          label: 'क्लब & गेम्स',
-          icon: <Gamepad2 className="w-3.5 h-3.5" />,
-          colorClass: 'from-violet-600 to-fuchsia-600 text-white',
+          label: 'वॉइस & गेम्स',
+          icon: <Sparkles className="w-3.5 h-3.5" />,
+          colorClass: 'from-fuchsia-600 to-purple-700 text-white',
         },
       ]
     : [
         {
           id: 'home' as ActiveWindow,
-          label: 'होम',
-          icon: <Sparkles className="w-3.5 h-3.5" />,
-          colorClass: 'from-amber-400 to-amber-600 text-white',
-        },
-        {
-          id: 'register' as ActiveWindow,
-          label: 'रजिस्ट्रेशन',
-          icon: <FileText className="w-3.5 h-3.5" />,
-          colorClass: 'from-orange-500 to-amber-600 text-white',
+          label: 'होम (गेम्स)',
+          icon: <Gamepad2 className="w-3.5 h-3.5" />,
+          colorClass: 'from-violet-600 to-fuchsia-600 text-white',
         },
         {
           id: 'club' as ActiveWindow,
-          label: 'क्लब & गेम्स',
-          icon: <Gamepad2 className="w-3.5 h-3.5" />,
-          colorClass: 'from-violet-600 to-fuchsia-600 text-white',
+          label: 'वॉइस रूम',
+          icon: <Sparkles className="w-3.5 h-3.5" />,
+          colorClass: 'from-fuchsia-600 to-pink-600 text-white',
+        },
+        {
+          id: 'register' as ActiveWindow,
+          label: 'फ्री जॉइन (₹0)',
+          icon: <UserPlus className="w-3.5 h-3.5" />,
+          colorClass: 'from-emerald-500 to-teal-600 text-white',
         },
       ];
 
@@ -355,29 +356,29 @@ export const Header: React.FC<HeaderProps> = ({
       : [
           {
             id: 'login' as ActiveWindow,
-            label: 'लॉगिन',
-            desc: 'विद्यार्थी व स्पॉन्सर अकाउंट लॉगिन',
+            label: 'गेमिंग लॉगिन',
+            desc: 'ACC GAMING INDIA अकाउंट लॉगिन',
             icon: <LogIn className="w-3.5 h-3.5" />,
             colorClass: 'from-indigo-600 to-blue-700 text-white',
           },
           {
             id: 'dashboard' as ActiveWindow,
             label: 'डैशबोर्ड',
-            desc: 'मेंबर वॉलेट व प्रोफाइल पैनल',
+            desc: 'प्लेयर वॉलेट व प्रोफाइल पैनल',
             icon: <LayoutDashboard className="w-3.5 h-3.5" />,
             colorClass: 'from-[#2874f0] to-blue-700 text-white',
           },
           {
             id: 'idcard' as ActiveWindow,
             label: 'डिजिटल ID कार्ड',
-            desc: 'ISO प्रमाणित डिजिटल पहचान पत्र',
+            desc: 'स्पॉन्सर कार्ड व वेरिफिकेशन',
             icon: <CreditCard className="w-3.5 h-3.5" />,
             colorClass: 'from-cyan-500 to-blue-600 text-white',
           },
           {
             id: 'refer' as ActiveWindow,
             label: 'रेफर & कमाएं',
-            desc: 'प्रति रेफरल ₹150 तुरंत पेआउट व प्रचार सामग्री',
+            desc: 'SWIS/TWIS के लिए accindia.github.io',
             icon: <Users className="w-3.5 h-3.5" />,
             colorClass: 'from-orange-500 to-amber-600 text-white',
           },
@@ -451,14 +452,14 @@ export const Header: React.FC<HeaderProps> = ({
       ref={headerRef}
       className={`relative ${mobileMenuOpen ? 'z-[75]' : 'z-[70]'} w-full shrink-0 shadow-md bg-[#2874f0] select-none`}
     >
-      {/* Top Announcement Bar (Desktop/Tablet only to maximize mobile viewport space; live ticker remains in bottom bar) */}
+      {/* Top Announcement Bar (Desktop/Tablet only) */}
       {!currentUser && (
       <div className="hidden sm:block bg-[#ffe500] text-[#212121] text-xs font-semibold py-0.5 px-4 overflow-hidden border-b border-yellow-400 select-none">
         <div className="flex items-center justify-between gap-2 max-w-7xl mx-auto w-full">
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1 bg-[#2874f0] text-white px-2 py-0.5 rounded-md text-[10px] font-black shadow-xs">
+            <div className="flex items-center gap-1 bg-violet-700 text-white px-2 py-0.5 rounded-md text-[10px] font-black shadow-xs">
               <Zap className="w-3 h-3 text-yellow-300 fill-yellow-300" />
-              <span>वेबसाइट की खासियत</span>
+              <span>ACC GAMING INDIA</span>
             </div>
             <div className="hidden md:flex items-center gap-1 text-[11px] font-black text-slate-900 bg-black/10 px-2 py-0.5 rounded-md">
               <span>{websiteFeatures[featureIndex].title}:</span>
@@ -468,47 +469,46 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div className="overflow-hidden whitespace-nowrap text-[11px] text-[#212121] font-bold tracking-tight flex-1">
             <span className="inline-block animate-marquee">
-              {siteConfig.announcementMarquee 
-                ? `${siteConfig.announcementMarquee} · ⚡ SWIS 3.30% फिक्स रिचार्ज कमीशन · 👥 TWIS ₹150 डायरेक्ट रेफरल · 💳 माता-पिता का UPI/बैंक खाता मान्य · 🆔 प्रमाणित डिजिटल ID कार्ड · 📱 ऑफिशियल Real App APK`
-                : '🌟 वेबसाइट की मुख्य विशेषताएं: ⚡ SWIS 3.30% फिक्स कमीशन | 👥 TWIS ₹150 डायरेक्ट पेआउट | 💳 माता-पिता का UPI/बैंक मान्य | 🆔 लाइफटाइम डिजिटल ID कार्ड | 📱 ऑफिशियल Real App APK | 🔥 मात्र ₹249 लाइफटाइम एक्टिवेशन'}
+              🎮 ACC GAMING INDIA: 🎙️ लाइव वॉइस रूम्स | 🕵️ Who&apos;s the Spy | 🚀 Space Werewolf | 🎲 Ludo | 🎯 Bingo | 🎤 Mic Grab | 🎁 फ्री गेमिंग रजिस्ट्रेशन (₹0) | 💼 SWIS / TWIS के लिए असली प्लेटफॉर्म accindia.github.io पर जाएं!
             </span>
           </div>
 
           <div className="flex items-center gap-1 text-[10px] text-[#212121] font-bold shrink-0">
-            <span className="hidden lg:inline bg-white/70 px-1.5 py-0.5 rounded-md text-slate-800">
-              {featureIndex + 1}/{websiteFeatures.length}
-            </span>
-            <span className="bg-emerald-700 text-white px-2 py-0.5 rounded-md font-bold shadow-xs">
-              ✓ 100% VERIFIED
-            </span>
+            <a
+              href="https://accindia.github.io"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-0.5 rounded-md font-bold shadow-xs"
+            >
+              SWIS/TWIS ↗ accindia.github.io
+            </a>
           </div>
         </div>
       </div>
       )}
 
-      {/* 1. UNIFIED COMPACT BRAND + ACTION HEADER (Identical Clean Look on Mobile & Desktop) */}
-      <div className="bg-gradient-to-r from-[#17469e] via-[#2874f0] to-[#17469e] text-white w-full border-b border-blue-400/30 shadow-xs select-none">
+      {/* 1. UNIFIED COMPACT BRAND + ACTION HEADER (ACC GAMING INDIA) */}
+      <div className="bg-gradient-to-r from-[#311068] via-[#5b21b6] to-[#1e3a8a] text-white w-full border-b border-purple-400/30 shadow-xs select-none">
         <div className="max-w-7xl mx-auto px-1.5 sm:px-4 py-1 sm:py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 w-full">
           {/* Top Brand + Clock + Quick Actions */}
           <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto min-w-0">
             <div 
-              onClick={() => setActiveWindow(currentUser ? 'dashboard' : 'home')}
+              onClick={() => setActiveWindow('home')}
               className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer group select-none min-w-0"
-              title={currentUser ? "Achievers Club Community (ACC) - मेरा डैशबोर्ड" : "Achievers Club Community (ACC) - Start Young · होम"}
+              title="ACC GAMING INDIA - होम & वॉइस रूम्स"
             >
               <AccLogo size="custom" className="w-7 h-7 sm:w-10 sm:h-10 group-hover:scale-105 drop-shadow-md shrink-0 transition-transform" />
               <div className="flex flex-col justify-center min-w-0">
                 <div className="flex items-center gap-1 sm:gap-1.5">
                   <span className="font-display font-black text-xs sm:text-base md:text-lg tracking-tight text-white leading-none truncate">
-                    Achievers Club
+                    ACC GAMING INDIA
                   </span>
                   <span className="bg-gradient-to-r from-orange-500 via-white to-emerald-500 text-slate-950 font-black text-[8px] sm:text-[9px] px-1 sm:px-1.5 py-0.2 rounded-full uppercase shrink-0 border border-white/80">
                     🇮🇳 INDIA
                   </span>
                 </div>
                 <div className="flex items-center gap-1 text-[8.5px] sm:text-[11px] text-[#ffe500] font-bold leading-none mt-0.5 truncate">
-                  <span>ACC · Start Young</span>
-                  <span className="hidden xs:inline text-emerald-300 font-bold">· ★ ISO 9001</span>
+                  <span>🎮 Party Games &amp; Live Voice Rooms</span>
                 </div>
               </div>
             </div>
@@ -639,7 +639,11 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setActiveWindow('login')}
+                  onClick={() =>
+                    onOpenGamingAuth
+                      ? onOpenGamingAuth('login', '🔑 गेमिंग लॉगिन')
+                      : setActiveWindow('login')
+                  }
                   className="flex items-center gap-1 btn-premium-login text-white px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10px] sm:text-[11px] border-t border-white/40 cursor-pointer shrink-0"
                 >
                   <LogIn className="w-3 h-3 text-cyan-200 shrink-0" />
@@ -647,11 +651,15 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveWindow('register')}
+                  onClick={() =>
+                    onOpenGamingAuth
+                      ? onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन')
+                      : setActiveWindow('register')
+                  }
                   className="flex items-center gap-1 btn-rainbow-theme btn-rainbow-sheen text-white px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10px] sm:text-[11px] border-t border-white/50 cursor-pointer shrink-0"
                 >
-                  <Sparkles className="w-3 h-3 text-yellow-300 shrink-0" />
-                  <span className="whitespace-nowrap leading-none">रजिस्टर ₹249</span>
+                  <Gamepad2 className="w-3 h-3 text-yellow-300 shrink-0" />
+                  <span className="whitespace-nowrap leading-none">फ्री जॉइन (₹0)</span>
                 </button>
               </div>
             )}
@@ -881,25 +889,33 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveWindow('login');
                     setMobileMenuOpen(false);
+                    if (onOpenGamingAuth) {
+                      onOpenGamingAuth('login', '🔑 गेमिंग लॉगिन');
+                    } else {
+                      setActiveWindow('login');
+                    }
                   }}
                   className="py-2 px-2.5 btn-premium-login text-white font-black text-xs rounded-xl shadow flex items-center justify-center gap-1.5 cursor-pointer border-t border-white/40 select-none"
                 >
                   <LogIn className="w-3.5 h-3.5 text-cyan-200 shrink-0" />
-                  <span>विद्यार्थी लॉगिन</span>
+                  <span>यूज़र लॉगिन</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveWindow('register');
                     setMobileMenuOpen(false);
+                    if (onOpenGamingAuth) {
+                      onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन');
+                    } else {
+                      setActiveWindow('register');
+                    }
                   }}
                   className="py-2 px-2.5 btn-rainbow-theme btn-rainbow-sheen text-white font-black text-xs rounded-xl shadow flex items-center justify-center gap-1.5 cursor-pointer border-t border-white/40 select-none"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
-                  <span>रजिस्टर ₹249</span>
+                  <Gamepad2 className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
+                  <span>फ्री जॉइन (₹0)</span>
                 </button>
               </div>
             )}
@@ -1019,7 +1035,13 @@ export const Header: React.FC<HeaderProps> = ({
         onClose={() => setShowPanchangModal(false)}
         onNavigateRegister={() => {
           setShowPanchangModal(false);
-          setActiveWindow(currentUser ? 'dashboard' : 'register');
+          if (currentUser) {
+            setActiveWindow('dashboard');
+          } else if (onOpenGamingAuth) {
+            onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन');
+          } else {
+            setActiveWindow('register');
+          }
         }}
       />
 

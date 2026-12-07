@@ -17,7 +17,7 @@ import {
   X,
   Lock,
 } from 'lucide-react';
-import { Member, PlayerProfile } from '../types';
+import { Member, MultiplayerGameType, PlayerProfile } from '../types';
 import { ClubService, computeLevelInfo } from '../services/clubService';
 import { PartyRoomView } from './PartyRoomView';
 import { MultiplayerGamesArena } from './MultiplayerGamesArena';
@@ -29,6 +29,8 @@ interface PartyClubAndGamesHubProps {
   onGoToLogin: () => void;
   onGoToRegister: () => void;
   embeddedInDashboard?: boolean;
+  initialTab?: ClubTab;
+  initialGame?: MultiplayerGameType | null;
   unreadNotifications?: number;
   walletBalance?: number;
   onOpenNotifications?: () => void;
@@ -45,6 +47,8 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
   onGoToLogin,
   onGoToRegister,
   embeddedInDashboard = false,
+  initialTab = 'party',
+  initialGame = null,
   unreadNotifications = 0,
   walletBalance,
   onOpenNotifications,
@@ -53,10 +57,14 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
   onOpenDigitalId,
   onOpen3DFrames,
 }) => {
-  const [activeTab, setActiveTab] = useState<ClubTab>('party');
+  const [activeTab, setActiveTab] = useState<ClubTab>(initialTab);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [showAuthNotice, setShowAuthNotice] = useState(false);
   const [authNoticeSource, setAuthNoticeSource] = useState<'game' | 'club'>('club');
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab, initialGame]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -100,12 +108,12 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
             </button>
             <div className="min-w-0 flex-1">
               <h2 className="text-xs sm:text-base font-black text-slate-900 truncate">
-                {currentUser ? `${currentUser.fullName} · WePlay क्लब` : 'ACC WePlay पार्टी क्लब & गेम्स हब'}
+                {currentUser ? `${currentUser.fullName} · ACC GAMING INDIA` : 'ACC GAMING INDIA · वॉइस रूम & पार्टी हब'}
               </h2>
               <p className="text-[10px] sm:text-xs text-slate-500 truncate">
                 {currentUser
-                  ? `${currentUser.accId} · वॉइस रूम्स · 6 गेम्स · डेली स्पिन`
-                  : 'लाइव वॉइस रूम्स · 6 मल्टीप्लेयर गेम्स · डेली स्पिन & रैंकिंग'}
+                  ? `${currentUser.accId} · लाइव वॉइस रूम्स · 6+ गेम्स · डेली स्पिन`
+                  : 'लाइव वॉइस रूम्स · मल्टीप्लेयर गेम्स · डेली स्पिन & रैंकिंग'}
               </p>
             </div>
           </div>
@@ -404,6 +412,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
           <MultiplayerGamesArena
             currentUser={currentUser}
             playerProfile={playerProfile}
+            initialGame={initialGame}
             onRequireLogin={() => {
               setAuthNoticeSource('game');
               setShowAuthNotice(true);

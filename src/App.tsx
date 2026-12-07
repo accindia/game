@@ -27,8 +27,9 @@ import { AppFeedbackHost } from './components/AppFeedbackHost';
 import { ScreenBackgroundLayer } from './components/ScreenBackgroundLayer';
 import { BackgroundCustomizerModal } from './components/BackgroundCustomizerModal';
 import { MomentsFeed } from './components/MomentsFeed';
+import { GamingJoinModal } from './components/GamingJoinModal';
 import { getPrivacySafeDisplay } from './utils/privacyMask';
-import { ActiveWindow, Member, ScreenKey, SiteConfig } from './types';
+import { ActiveWindow, Member, MultiplayerGameType, ScreenKey, SiteConfig } from './types';
 import { StorageService, subscribeToSync } from './services/storage';
 import { FirestoreService } from './services/firestore';
 import {
@@ -77,8 +78,17 @@ export default function App() {
   const [referralSponsor, setReferralSponsor] = useState<Member | null>(null);
   const [deviceKickoutAlertOpen, setDeviceKickoutAlertOpen] = useState(false);
   const [showForgotCredentialsModal, setShowForgotCredentialsModal] = useState(false);
-  const [regDefaultMode, setRegDefaultMode] = useState<'free_gaming' | 'paid_member'>('paid_member');
+  const [regDefaultMode, setRegDefaultMode] = useState<'free_gaming' | 'paid_member'>('free_gaming');
   const [bgCustomizerOpen, setBgCustomizerOpen] = useState(false);
+  const [clubInitialTab, setClubInitialTab] = useState<'party' | 'games' | 'entertainment' | 'growth'>('party');
+  const [clubInitialGame, setClubInitialGame] = useState<MultiplayerGameType | null>(null);
+  const [gamingAuthOpen, setGamingAuthOpen] = useState(false);
+  const [gamingAuthTab, setGamingAuthTab] = useState<'register' | 'login'>('register');
+  const [gamingAuthContext, setGamingAuthContext] = useState<string | undefined>(undefined);
+  const [pendingGamingTarget, setPendingGamingTarget] = useState<{
+    type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
+    gameId?: MultiplayerGameType;
+  } | null>(null);
 
   // When a user logs in for the first time or from outside, default to dashboard if on login/register
   useEffect(() => {
@@ -314,6 +324,57 @@ export default function App() {
     handleNavigateWithScroll('dashboard');
   };
 
+  const executeGamingTarget = (target: {
+    type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
+    gameId?: MultiplayerGameType;
+  }) => {
+    if (target.type === 'voice') {
+      setClubInitialTab('party');
+      setClubInitialGame(null);
+      handleNavigateWithScroll('club');
+    } else if (target.type === 'game') {
+      setClubInitialTab('games');
+      setClubInitialGame(target.gameId || 'whos_spy');
+      handleNavigateWithScroll('club');
+    } else if (target.type === 'ranking') {
+      setClubInitialTab('growth');
+      setClubInitialGame(null);
+      handleNavigateWithScroll('club');
+    } else if (target.type === 'tasks') {
+      setClubInitialTab('entertainment');
+      setClubInitialGame(null);
+      handleNavigateWithScroll('club');
+    } else if (target.type === 'friends') {
+      handleNavigateWithScroll('chat');
+    } else if (target.type === 'records') {
+      setClubInitialTab('growth');
+      setClubInitialGame(null);
+      handleNavigateWithScroll('club');
+    }
+  };
+
+  const handleOpenGamingAuth = (
+    tab: 'register' | 'login',
+    contextLabel?: string,
+    pendingTarget?: {
+      type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
+      gameId?: MultiplayerGameType;
+    }
+  ) => {
+    if (currentUser) {
+      if (pendingTarget) {
+        executeGamingTarget(pendingTarget);
+      } else {
+        handleNavigateWithScroll('club');
+      }
+      return;
+    }
+    setGamingAuthTab(tab);
+    setGamingAuthContext(contextLabel);
+    setPendingGamingTarget(pendingTarget || null);
+    setGamingAuthOpen(true);
+  };
+
   // Dedicated navigation for ID card:
   // Always opens the ID Card portal ('idcard'):
   // - If logged in: shows user's own card
@@ -358,11 +419,12 @@ export default function App() {
         referralSponsor={referralSponsor}
         onNavigateToIdCard={handleNavigateToIdCard}
         onOpenBgCustomizer={currentUser ? () => setBgCustomizerOpen(true) : undefined}
+        onOpenGamingAuth={(tab, ctx) => handleOpenGamingAuth(tab, ctx)}
       />
 
       {/* Main Single-Screen Auto-Adjusting Viewport Container */}
       <main className="relative z-10 flex-1 min-h-0 max-w-7xl w-full mx-auto px-1.5 sm:px-4 py-1 sm:py-2 flex flex-col overflow-hidden">
-        {/* VIEW: HOME - 3-State Flow */}
+        {/* VIEW: HOME - ACC GAMING INDIA Showcase */}
         {activeWindow === 'home' && (
           <HomeView
             siteConfig={siteConfig}
@@ -378,10 +440,27 @@ export default function App() {
             onNavigateToIdCard={handleNavigateToIdCard}
             onSelectSponsor={(sp) => setReferralSponsor(sp)}
             onRegisterWithMode={(mode) => {
+              if (mode === 'free_gaming' && !currentUser) {
+                handleOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन');
+                return;
+              }
               setRegDefaultMode(mode);
               handleNavigateWithScroll('register');
             }}
             onOpenBgCustomizer={currentUser ? () => setBgCustomizerOpen(true) : undefined}
+            onRequireGamingAuth={(ctx, pendingTarget) => {
+              handleOpenGamingAuth('register', ctx, pendingTarget);
+            }}
+            onLaunchGame={(gameId) => {
+              setClubInitialTab('games');
+              setClubInitialGame(gameId);
+              handleNavigateWithScroll('club');
+            }}
+            onLaunchClubTab={(tab) => {
+              setClubInitialTab(tab);
+              setClubInitialGame(null);
+              handleNavigateWithScroll('club');
+            }}
           />
         )}
 
@@ -405,11 +484,11 @@ export default function App() {
         {/* VIEW: REGISTRATION FORM (Only for non-logged in visitors) */}
         {activeWindow === 'register' && !currentUser && (
           <WindowFrame
-            title="ACC नवीन सदस्यता व फ्री गेमिंग 🆔 रजिस्ट्रेशन पोर्टल"
-            subtitle="🎮 फ्री गेमिंग (₹0 Free) अथवा ₹249 SWIS/TWIS अर्निंग मेंबर रजिस्ट्रेशन"
-            icon={<FileText className="w-4 h-4 text-amber-400" />}
+            title="ACC GAMING INDIA · फ्री गेमिंग 🆔 रजिस्ट्रेशन पोर्टल"
+            subtitle="🎮 केवल गेमिंग यूज़र के लिए फ्री (₹0) रजिस्ट्रेशन · SWIS/TWIS के लिए accindia.github.io पर जाएं"
+            icon={<Gamepad2 className="w-4 h-4 text-amber-400" />}
             onClose={() => {
-              setRegDefaultMode('paid_member');
+              setRegDefaultMode('free_gaming');
               setActiveWindow('home');
             }}
           >
@@ -417,20 +496,21 @@ export default function App() {
               defaultMode={regDefaultMode}
               initialSponsorId={referralSponsor?.accId || ''}
               onSuccess={(member) => {
-                setRegDefaultMode('paid_member');
+                setRegDefaultMode('free_gaming');
                 handleRegistrationSuccess(member);
               }}
               onGoToClub={(member) => {
-                setRegDefaultMode('paid_member');
+                setRegDefaultMode('free_gaming');
                 setCurrentUser(member);
+                setClubInitialTab('party');
                 handleNavigateWithScroll('club');
               }}
               onCancel={() => {
-                setRegDefaultMode('paid_member');
+                setRegDefaultMode('free_gaming');
                 setActiveWindow('home');
               }}
               onGoToLogin={() => {
-                setRegDefaultMode('paid_member');
+                setRegDefaultMode('free_gaming');
                 setActiveWindow('login');
               }}
             />
@@ -440,14 +520,14 @@ export default function App() {
         {/* VIEW: LOGIN (Only for non-logged in visitors) */}
         {activeWindow === 'login' && !currentUser && (
           <WindowFrame
-            title="ACC सदस्य लॉगिन (Member Portal Login)"
-            subtitle="Unique ACC 🆔 या मोबाइल नंबर से प्रवेश करें"
+            title="ACC GAMING INDIA · गेमिंग लॉगिन (Login)"
+            subtitle="Unique Gaming 🆔, @Username या मोबाइल नंबर से प्रवेश करें"
             icon={<Sparkles className="w-4 h-4 text-amber-400" />}
             onClose={() => setActiveWindow('home')}
           >
             <LoginModal
               onLoginSuccess={handleLoginSuccess}
-              onGoToRegister={() => setActiveWindow('register')}
+              onGoToRegister={() => handleOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन')}
               onCancel={() => setActiveWindow('home')}
             />
           </WindowFrame>
@@ -685,18 +765,17 @@ export default function App() {
         {/* VIEW: PARTY CLUB, VOICE ROOM, MULTIPLAYER GAMES, ENTERTAINMENT & PLAYER GROWTH */}
         {activeWindow === 'club' && (
           <WindowFrame
-            title="ACC पार्टी क्लब, वॉइस रूम, मल्टीप्लेयर गेम्स व ग्रोथ हब"
-            subtitle="लाइव वॉइस रूम (WebRTC) · 4 मल्टीप्लेयर गेम्स · डेली स्पिन & म्यूज़िक · लाइव प्लेयर लेवल & रैंक"
+            title="ACC GAMING INDIA · लाइव वॉइस रूम व मल्टीप्लेयर गेम्स हब"
+            subtitle="लाइव वॉइस रूम (WebRTC) · 9+ पार्टी गेम्स · डेली स्पिन & म्यूज़िक · प्लेयर रैंकिंग"
             icon={<Gamepad2 className="w-4 h-4 text-yellow-300" />}
             onClose={() => handleNavigateWithScroll(currentUser ? 'dashboard' : 'home')}
           >
             <PartyClubAndGamesHub
               currentUser={currentUser}
-              onGoToLogin={() => handleNavigateWithScroll('login')}
-              onGoToRegister={() => {
-                setRegDefaultMode('free_gaming');
-                handleNavigateWithScroll('register');
-              }}
+              initialTab={clubInitialTab}
+              initialGame={clubInitialGame}
+              onGoToLogin={() => handleOpenGamingAuth('login', '🔑 गेमिंग लॉगिन')}
+              onGoToRegister={() => handleOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन')}
             />
           </WindowFrame>
         )}
@@ -834,6 +913,31 @@ export default function App() {
         siteConfig={siteConfig}
         activeWindow={activeWindow}
         setActiveWindow={handleNavigateWithScroll}
+        onOpenGamingAuth={(tab, ctx) => handleOpenGamingAuth(tab, ctx)}
+      />
+
+      {/* GAMING-ONLY REGISTRATION / LOGIN POPUP (Directs SWIS/TWIS to accindia.github.io) */}
+      <GamingJoinModal
+        isOpen={gamingAuthOpen}
+        initialTab={gamingAuthTab}
+        contextLabel={gamingAuthContext}
+        initialSponsorId={referralSponsor?.accId || ''}
+        onClose={() => {
+          setGamingAuthOpen(false);
+          setPendingGamingTarget(null);
+        }}
+        onAuthSuccess={(member) => {
+          setCurrentUser(member);
+          setGamingAuthOpen(false);
+          if (pendingGamingTarget) {
+            const t = pendingGamingTarget;
+            setPendingGamingTarget(null);
+            executeGamingTarget(t);
+          } else {
+            setClubInitialTab('party');
+            handleNavigateWithScroll('club');
+          }
+        }}
       />
 
       {/* CROSS-DEVICE SCREEN BACKGROUND & LIVE THEME CUSTOMIZER MODAL */}

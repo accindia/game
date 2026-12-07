@@ -59,7 +59,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   onGoToClub,
   onCancel,
   onGoToLogin,
-  defaultMode = 'paid_member',
+  defaultMode = 'free_gaming',
   initialSponsorId,
 }) => {
   const [regMode, setRegMode] = useState<'free_gaming' | 'paid_member'>(defaultMode);
@@ -1035,23 +1035,23 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         </div>
 
         <div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200/60 text-[#2874f0] font-black text-[10px] uppercase tracking-wider mb-1 shadow-xs">
-            <ShieldCheck className="w-3 h-3 text-blue-600" />
-            <span>Official ACC Registration Portal</span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-50 border border-violet-200/70 text-violet-700 font-black text-[10px] uppercase tracking-wider mb-1 shadow-xs">
+            <ShieldCheck className="w-3 h-3 text-violet-600" />
+            <span>ACC GAMING INDIA · Official Gaming Portal</span>
           </span>
           <h2 className="text-xl sm:text-2xl font-black font-display text-slate-900 tracking-tight">
             {regMode === 'free_gaming'
-              ? '🎮 फ्री गेमिंग यूज़र रजिस्ट्रेशन (₹0 FREE)'
-              : 'ACC विद्यार्थी सदस्यता 🆔 रजिस्ट्रेशन फॉर्म'}
+              ? '🎮 ACC GAMING INDIA फ्री रजिस्ट्रेशन (₹0 FREE)'
+              : '💼 SWIS / TWIS अर्निंग मेंबरशिप (accindia.github.io)'}
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
             {regMode === 'free_gaming'
-              ? 'पार्टी क्लब, लाइव वॉइस रूम, 4 मल्टीप्लेयर गेम्स व लेवल ग्रोथ के लिए 100% फ्री तुरंत ID बनाएं'
-              : 'Start Young, Retire Young • ₹249 One-Time Joining Fee (Zero Investment Work)'}
+              ? 'केवल गेमिंग यूज़र के लिए फ्री 🆔 — लाइव वॉइस रूम, 9+ पार्टी गेम्स व 500 कॉइन्स तुरंत पाएं'
+              : 'SWIS (3.30% कमीशन) व TWIS (₹150 रेफरल) ज्वाइन करने के लिए कृपया असली प्लेटफॉर्म accindia.github.io पर जाएं'}
           </p>
         </div>
 
-        {/* 2-Mode Registration Type Switcher */}
+        {/* Gaming Primary + SWIS/TWIS Real Platform Redirect Notice */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4 text-left">
           <button
             type="button"
@@ -1078,40 +1078,32 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                बिना किसी पेमेंट के तुरंत एक्टिव — पार्टी क्लब, वॉइस रूम, मल्टीप्लेयर गेम्स व 500 कॉइन्स!
+                सिर्फ गेमिंग यूज़र के लिए — लाइव वॉइस रूम, Who&apos;s the Spy, Ludo, Bingo व 500 कॉइन्स!
               </p>
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setRegMode('paid_member');
-              setErrorMessage('');
-            }}
-            className={`p-3 rounded-xl border-2 transition cursor-pointer flex items-start gap-3 ${
-              regMode === 'paid_member'
-                ? 'bg-gradient-to-br from-blue-50 to-amber-50 border-[#2874f0] shadow-sm'
-                : 'bg-slate-50 border-slate-200 hover:border-blue-300'
-            }`}
+          <a
+            href="https://accindia.github.io"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="p-3 rounded-xl border-2 border-amber-300 bg-gradient-to-br from-amber-50 to-orange-50 hover:from-amber-100 hover:to-orange-100 transition flex items-start gap-3 shadow-xs"
           >
-            <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-              regMode === 'paid_member' ? 'bg-[#2874f0] text-white' : 'bg-blue-100 text-[#2874f0]'
-            }`}>
-              <ShieldCheck className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-gradient-to-b from-amber-500 to-orange-600 text-white flex items-center justify-center shrink-0">
+              <ExternalLink className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-1 flex-wrap">
-                <span className="text-xs font-black text-slate-900">💼 अर्निंग मेंबर (SWIS/TWIS)</span>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-amber-500 text-slate-950">
-                  ₹{siteConfig.activationFee || 249}
+                <span className="text-xs font-black text-slate-900">💼 SWIS / TWIS ज्वाइन करें</span>
+                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-900 text-amber-300">
+                  असली प्लेटफॉर्म ↗
                 </span>
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                3.30% रिचार्ज कमीशन + ₹150 प्रति रेफरल कमाई + डिजिटल ID व क्लब एक्सेस।
+              <p className="text-[11px] text-slate-700 mt-0.5 leading-snug">
+                SWIS या TWIS में शामिल होने के लिए असली प्लेटफॉर्म <strong className="text-blue-700 underline">accindia.github.io</strong> पर जाएं।
               </p>
             </div>
-          </button>
+          </a>
         </div>
 
         {/* Step Indicator - Shown for Paid 4-Step Flow; Instant 1-Step Banner for Free Gaming */}

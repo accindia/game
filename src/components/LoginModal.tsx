@@ -135,20 +135,20 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </div>
             {/* National Badge Floating Accent */}
             <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-gradient-to-r from-orange-500 via-white to-emerald-600 text-slate-950 font-black text-[9px] px-2 py-0.5 rounded-full shadow-md border border-white whitespace-nowrap flex items-center gap-1">
-              <span>🇮🇳</span> ACC INDIA
+              <span>🇮🇳</span> ACC GAMING INDIA
             </div>
           </div>
 
           <div className="pt-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200/60 text-[#2874f0] font-black text-[10px] uppercase tracking-wider mb-1 shadow-xs">
-              <ShieldCheck className="w-3 h-3 text-blue-600" />
-              <span>Official Student & Member Portal</span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-50 border border-violet-200/70 text-violet-700 font-black text-[10px] uppercase tracking-wider mb-1 shadow-xs">
+              <ShieldCheck className="w-3 h-3 text-violet-600" />
+              <span>ACC GAMING INDIA · Official Player Login</span>
             </span>
             <h2 className="text-xl sm:text-2xl font-black font-display text-slate-900 tracking-tight">
-              ACC विद्यार्थी लॉगिन (Member Login)
+              ACC GAMING INDIA लॉगिन
             </h2>
             <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              अपनी यूनिक ACC 🆔 अथवा मोबाइल नंबर से सुरक्षित व त्वरित 1-क्लिक लॉगिन करें
+              अपनी Gaming 🆔, @Username या मोबाइल नंबर से सुरक्षित व त्वरित 1-क्लिक लॉगिन करें
             </p>
           </div>
         </div>
@@ -313,18 +313,30 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           );
         })()}
 
-        {/* Go to Registration Switcher */}
-        <div className="mt-5 text-center pt-4 border-t border-slate-100">
+        {/* Go to Registration Switcher + SWIS/TWIS Redirect */}
+        <div className="mt-5 text-center pt-4 border-t border-slate-100 space-y-2">
           <p className="text-xs text-slate-600 flex items-center justify-center gap-2 flex-wrap">
-            <span className="font-medium">क्या आप नए सदस्य हैं?</span>
+            <span className="font-medium">नए गेमिंग खिलाड़ी हैं?</span>
             <button
               onClick={onGoToRegister}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-violet-50 to-amber-50 border border-amber-300/80 text-slate-900 font-black text-xs hover:from-violet-100 hover:to-amber-100 transition shadow-xs cursor-pointer group"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-violet-50 to-fuchsia-50 border border-violet-300/80 text-slate-900 font-black text-xs hover:from-violet-100 hover:to-fuchsia-100 transition shadow-xs cursor-pointer group"
             >
               <Sparkles className="w-3.5 h-3.5 text-violet-600 group-hover:rotate-12 transition-transform" />
-              <span>🎮 फ्री गेमिंग (₹0) / नया रजिस्ट्रेशन (₹{StorageService.getSiteConfig().activationFee || 249})</span>
-              <ArrowRight className="w-3 h-3 text-amber-700" />
+              <span>🎮 फ्री गेमिंग रजिस्ट्रेशन (₹0 Free)</span>
+              <ArrowRight className="w-3 h-3 text-violet-700" />
             </button>
+          </p>
+          <p className="text-[11px] text-slate-500">
+            SWIS / TWIS के लिए असली प्लेटफॉर्म{' '}
+            <a
+              href="https://accindia.github.io"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-amber-700 underline hover:text-amber-800"
+            >
+              accindia.github.io
+            </a>{' '}
+            पर जाएं।
           </p>
         </div>
       </div>

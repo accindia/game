@@ -32,6 +32,7 @@ import ludoQuizArt from '../assets/images/weplay_ludo_quiz_art_1796290468079.jpg
 interface MultiplayerGamesArenaProps {
   currentUser: Member | null;
   playerProfile: PlayerProfile | null;
+  initialGame?: MultiplayerGameType | null;
   onRequireLogin: () => void;
   onProfileUpdated: (profile: PlayerProfile) => void;
 }
@@ -306,6 +307,7 @@ function checkTicTacToeWinner(cells: (string | null)[]): { winnerSymbol: string 
 export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   currentUser,
   playerProfile,
+  initialGame = null,
   onRequireLogin,
   onProfileUpdated,
 }) => {
@@ -313,6 +315,13 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [soloModeGame, setSoloModeGame] = useState<MultiplayerGameType | null>(null);
   const [rewardedMatchIds, setRewardedMatchIds] = useState<Record<string, boolean>>({});
+  const [selectedSpotlight, setSelectedSpotlight] = useState<MultiplayerGameType | null>(initialGame);
+
+  useEffect(() => {
+    setSelectedSpotlight(initialGame);
+    setActiveMatchId(null);
+    setSoloModeGame(null);
+  }, [initialGame]);
 
   // Solo TicTacToe state
   const [soloTttCells, setSoloTttCells] = useState<(string | null)[]>(Array(9).fill(null));
@@ -1673,17 +1682,52 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
     return true;
   });
 
+  const spotlightMeta = selectedSpotlight ? GAME_CATALOG.find((g) => g.id === selectedSpotlight) : null;
+
   return (
     <div className="space-y-3">
+      {spotlightMeta && currentUser && (
+        <div className={`rounded-2xl bg-gradient-to-r ${spotlightMeta.accent} text-white p-3.5 shadow-lg border-2 border-yellow-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-fadeIn`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white/20 border border-white/40 flex items-center justify-center shrink-0">
+              {spotlightMeta.icon}
+            </div>
+            <div className="min-w-0">
+              <span className="text-[9.5px] font-black uppercase bg-yellow-300 text-slate-950 px-2 py-0.5 rounded-full">
+                ⚡ चुना गया गेम
+              </span>
+              <h3 className="text-sm sm:text-base font-black truncate mt-0.5">{spotlightMeta.title}</h3>
+              <p className="text-[11px] text-white/90 truncate">{spotlightMeta.subtitle}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => handleCreateLiveMatch(spotlightMeta.id)}
+              className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-black cursor-pointer shadow"
+            >
+              🎮 लाइव रूम बनाएं
+            </button>
+            <button
+              type="button"
+              onClick={() => startSoloGame(spotlightMeta.id)}
+              className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-black cursor-pointer border border-white/30"
+            >
+              🤖 तुरंत सोलो खेलें
+            </button>
+          </div>
+        </div>
+      )}
+
       {!currentUser && (
         <button
           type="button"
           onClick={onRequireLogin}
           className="w-full p-2.5 rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-indigo-600 hover:brightness-110 text-white text-[11px] sm:text-xs font-black flex items-center justify-between gap-2 shadow-sm cursor-pointer transition text-left"
         >
-          <span className="truncate">🔒 गेम खेलने के लिए लॉगिन ज़रूरी है</span>
+          <span className="truncate">🔒 गेम खेलने के लिए फ्री गेमिंग ID बनाएं या लॉगिन करें</span>
           <span className="px-2.5 py-1 rounded-full bg-amber-400 text-slate-950 font-black shrink-0 text-[10.5px]">
-            लॉगिन / फ्री ID ↗
+            फ्री जॉइन / लॉगिन ↗
           </span>
         </button>
       )}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Member, ScreenBackgroundConfig, ScreenKey } from '../types';
+import gamingHeroSkyBg from '../assets/images/acc_gaming_hero_sky_1796612138248.jpg';
 
 export interface BackgroundPresetOption {
   id: string;
@@ -172,6 +173,19 @@ export const ScreenBackgroundLayer: React.FC<ScreenBackgroundLayerProps> = ({
   screenKey,
   currentUser,
 }) => {
+  const hasCustomHomeBg = Boolean(currentUser?.uiPreferences?.screenBackgrounds?.home?.value);
+  if ((screenKey === 'home' || screenKey === 'sponsor') && !hasCustomHomeBg) {
+    return (
+      <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden bg-gradient-to-b from-[#e0c3fc] via-[#f5d0fe] to-[#bae6fd]">
+        <div
+          className="absolute inset-0 bg-cover bg-center opacity-85 scale-105"
+          style={{ backgroundImage: `url("${gamingHeroSkyBg}")` }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-purple-200/25 via-pink-100/20 to-sky-100/40" />
+      </div>
+    );
+  }
+
   const cfg = resolveScreenBackground(screenKey, currentUser);
 
   if (cfg.mode === 'custom_image' || cfg.mode === 'custom_url') {

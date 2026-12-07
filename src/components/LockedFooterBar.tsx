@@ -1,26 +1,18 @@
 import React, { useState } from 'react';
 import {
   Home,
-  Zap,
   CreditCard,
   LayoutDashboard,
-  Edit3,
   MessageCircle,
-  Sparkles,
   LogIn,
-  Video,
-  Building2,
-  Lock,
   ChevronUp,
   ChevronDown,
-  PhoneCall,
-  UserCheck,
   Megaphone,
   Send,
-  Award,
-  Mail,
-  ShieldCheck,
   Users,
+  Gamepad2,
+  Radio,
+  ExternalLink,
 } from 'lucide-react';
 import { ActiveWindow, Member, SiteConfig } from '../types';
 import { openExternalUrl } from '../utils/appFeedback';
@@ -31,6 +23,7 @@ interface LockedFooterBarProps {
   siteConfig: SiteConfig;
   activeWindow: ActiveWindow;
   setActiveWindow: (window: ActiveWindow) => void;
+  onOpenGamingAuth?: (tab: 'register' | 'login', contextLabel?: string) => void;
 }
 
 interface NavButtonProps {
@@ -156,26 +149,9 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
   siteConfig,
   activeWindow,
   setActiveWindow,
+  onOpenGamingAuth,
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
-
-  const cleanHelpline = (siteConfig.helplinePhone || '+91 8877490845').replace(/[^0-9]/g, '');
-  const cleanAdminWhatsApp = (siteConfig.whatsappNumber || '+91 8877490845').replace(/[^0-9]/g, '');
-  const sponsorMobile = referralSponsor?.mobile?.replace(/[^0-9]/g, '') || cleanAdminWhatsApp;
-
-  const handleOpenWhatsAppSponsor = () => {
-    const text = encodeURIComponent(
-      `नमस्ते ${referralSponsor?.fullName || 'स्पॉन्सर'}, मुझे आपके रेफरल लिंक से Achievers Club Community (ACC) में जॉइन होना है। कृपया मुझे आगे की प्रक्रिया समझाएं। (Sponsor ID: ${referralSponsor?.accId || ''})`
-    );
-    openExternalUrl(`https://api.whatsapp.com/send?phone=91${sponsorMobile}&text=${text}`);
-  };
-
-  const handleOpenWhatsAppAdmin = () => {
-    const text = encodeURIComponent(
-      'नमस्ते ACC एडमिन, मुझे Achievers Club Community के SWIS व TWIS सिस्टम के बारे में जानकारी चाहिए।'
-    );
-    openExternalUrl(`https://api.whatsapp.com/send?phone=91${cleanAdminWhatsApp}&text=${text}`);
-  };
 
   return (
     <div 
@@ -221,15 +197,15 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
             <span className="inline-block px-4">
               {currentUser ? (
                 <>
-                  📢 नमस्ते <strong className="text-white underline">{currentUser.fullName} ({currentUser.accId})</strong> · 💰 वॉलेट बैलेंस: <strong className="text-emerald-400 font-mono">₹{currentUser.walletBalance?.toFixed(2) || '0.00'}</strong> · ⚡ <span className="text-yellow-400">SWIS:</span> 3.30% फिक्स कमीशन तुरंत वॉलेट में · 👥 <span className="text-yellow-400">TWIS:</span> ₹150 तुरंत पेआउट · 💳 माता-पिता का UPI मान्य!
+                  📢 <strong className="text-white">ACC GAMING INDIA:</strong> नमस्ते <strong className="text-emerald-300 underline">{currentUser.fullName} ({currentUser.accId})</strong> · 🎙️ लाइव वॉइस रूम व 9+ पार्टी गेम्स (Who&apos;s the Spy, Space Werewolf, Ludo, Bingo, Mic Grab) सक्रिय · 💼 SWIS / TWIS के लिए <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!
                 </>
               ) : referralSponsor ? (
                 <>
-                  📢 अधिकृत स्पॉन्सर: <strong className="text-white underline">{referralSponsor.fullName} ({referralSponsor.accId})</strong> · 🚀 ₹{siteConfig.activationFee || 249} लाइफटाइम डिजिटल ID एक्टिवेशन · ⚡ SWIS 3.30% · 👥 TWIS ₹150 तुरंत पेआउट!
+                  📢 <strong className="text-white">ACC GAMING INDIA:</strong> स्पॉन्सर <strong className="text-white underline">{referralSponsor.fullName} ({referralSponsor.accId})</strong> के साथ फ्री गेमिंग जॉइन करें (₹0 Free) · 🎙️ लाइव वॉइस रूम्स व पार्टी गेम्स · 💼 SWIS/TWIS जॉइन करने के लिए <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!
                 </>
               ) : (
                 <>
-                  📢 ⚡ <span className="text-yellow-400">SWIS:</span> 3.30% फिक्स रिचार्ज कमीशन तुरंत वॉलेट में जमा • 👥 <span className="text-yellow-400">TWIS:</span> प्रत्येक डायरेक्ट रेफरल पर ₹150 तुरंत पेआउट • 💳 माता-पिता का UPI/बैंक खाता 100% मान्य • 🆔 लाइफटाइम डिजिटल ID कार्ड • 📱 ऑफिशियल Real APK डाउनलोड करें!
+                  📢 <strong className="text-white">ACC GAMING INDIA:</strong> 🎙️ लाइव वॉइस रूम्स • 🕵️ Who&apos;s the Spy • 🚀 Space Werewolf • 🎲 Ludo • 🎯 Lucky Bingo • 🎤 Mic Grab • 🆓 फ्री गेमिंग रजिस्ट्रेशन (₹0) • 💼 SWIS (3.30%) या TWIS (₹150) के लिए असली प्लेटफॉर्म <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!
                 </>
               )}
             </span>
@@ -335,31 +311,33 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
             </div>
           )}
 
-          {/* ========================================================= */}
-          {/* CATEGORY 2: REFERRED VISITOR WITH SPONSOR (5 3D BUTTONS)  */}
-          {/* ========================================================= */}
-          {!currentUser && referralSponsor && (
+          {/* CATEGORY 2 & 3: VISITOR (5 CLEAR GAMING + VOICE ROOM + SWIS/TWIS REDIRECT BUTTONS) */}
+          {!currentUser && (
             <div className="grid grid-cols-5 gap-0.5 sm:gap-1 text-center">
               <Nav3DButton
                 icon={<Home className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                label="होम"
-                subLabel="Home"
+                label="होम (गेम्स)"
+                subLabel="Games"
                 isActive={activeWindow === 'home'}
                 themeColor="blue"
                 onClick={() => setActiveWindow('home')}
-                title="मुख्य होम पेज"
+                title="ACC GAMING INDIA होम"
                 style={{ backgroundColor: '#1d25ad' }}
               />
 
               <Nav3DButton
-                icon={<Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-pulse" />}
-                label="रजिस्टर"
-                subLabel={`₹${siteConfig.activationFee || 249}`}
+                icon={<Gamepad2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-pulse" />}
+                label="फ्री जॉइन"
+                subLabel="₹0 Gaming"
                 isActive={activeWindow === 'register'}
                 isSpecial={true}
                 themeColor="orange"
-                onClick={() => setActiveWindow('register')}
-                title={`स्पॉन्सर ${referralSponsor.fullName} के साथ ₹249 में रजिस्ट्रेशन करें`}
+                onClick={() =>
+                  onOpenGamingAuth
+                    ? onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन')
+                    : setActiveWindow('register')
+                }
+                title="केवल गेमिंग यूज़र के लिए फ्री ₹0 रजिस्ट्रेशन"
               />
 
               <Nav3DButton
@@ -368,116 +346,38 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
                 subLabel="Login"
                 isActive={activeWindow === 'login'}
                 themeColor="indigo"
-                onClick={() => setActiveWindow('login')}
-                title="विद्यार्थी लॉगिन करें"
+                onClick={() =>
+                  onOpenGamingAuth
+                    ? onOpenGamingAuth('login', '🔑 गेमिंग लॉगिन')
+                    : setActiveWindow('login')
+                }
+                title="गेमिंग अकाउंट लॉगिन"
               />
 
               <Nav3DButton
-                icon={<CreditCard className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                label="स्पॉन्सर ID"
-                subLabel="Preview"
-                isActive={activeWindow === 'idcard'}
+                icon={<Radio className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
+                label="वॉइस रूम"
+                subLabel="Voice"
+                isActive={activeWindow === 'club'}
                 themeColor="amber"
-                onClick={() => setActiveWindow('idcard')}
-                title={`स्पॉन्सर ${referralSponsor.fullName} का डिजिटल ID कार्ड देखें`}
-              />
-
-              {siteConfig.showWhatsAppSupport ? (
-                <Nav3DButton
-                  icon={<MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                  label="WhatsApp"
-                  subLabel="चैट करें"
-                  isSpecial={true}
-                  themeColor="emerald"
-                  onClick={handleOpenWhatsAppSponsor}
-                  title={`स्पॉन्सर ${referralSponsor.fullName} से सीधे WhatsApp पर बात करें`}
-                  textBoxBg="#000000"
-                />
-              ) : (
-                <Nav3DButton
-                  icon={<Send className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                  label="Telegram"
-                  subLabel="हेल्पडेस्क"
-                  isSpecial={true}
-                  themeColor="blue"
-                  onClick={() => openExternalUrl(siteConfig.telegramLink || 'https://t.me/NEWUSERHELPLINE')}
-                  title="ऑफिशियल Telegram सहायता केंद्र (@NEWUSERHELPLINE)"
-                  textBoxBg="#000000"
-                />
-              )}
-            </div>
-          )}
-
-          {/* ========================================================= */}
-          {/* CATEGORY 3: DIRECT VISITOR WITHOUT SPONSOR (5 3D BUTTONS) */}
-          {/* ========================================================= */}
-          {!currentUser && !referralSponsor && (
-            <div className="grid grid-cols-5 gap-0.5 sm:gap-1 text-center">
-              <Nav3DButton
-                icon={<Home className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                label="होम"
-                subLabel="Home"
-                isActive={activeWindow === 'home'}
-                themeColor="blue"
-                onClick={() => setActiveWindow('home')}
-                title="मुख्य होम पेज"
-                style={{ backgroundColor: '#1d25ad' }}
+                onClick={() =>
+                  onOpenGamingAuth
+                    ? onOpenGamingAuth('register', '🎙️ लाइव वॉइस रूम')
+                    : setActiveWindow('club')
+                }
+                title="लाइव वॉइस रूम में प्रवेश करें"
               />
 
               <Nav3DButton
-                icon={<Building2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-pulse" />}
-                label="रजिस्टर"
-                subLabel={`₹${siteConfig.activationFee || 249}`}
-                isActive={activeWindow === 'register'}
+                icon={<ExternalLink className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
+                label="SWIS/TWIS"
+                subLabel="accindia.io"
                 isSpecial={true}
-                themeColor="orange"
-                onClick={() => setActiveWindow('register')}
-                title="कंपनी डायरेक्ट ₹249 में लाइफटाइम रजिस्ट्रेशन करें"
+                themeColor="emerald"
+                onClick={() => openExternalUrl('https://accindia.github.io')}
+                title="SWIS / TWIS के लिए असली प्लेटफॉर्म accindia.github.io पर जाएं"
+                textBoxBg="#000000"
               />
-
-              <Nav3DButton
-                icon={<LogIn className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                label="लॉगिन"
-                subLabel="Login"
-                isActive={activeWindow === 'login'}
-                themeColor="indigo"
-                onClick={() => setActiveWindow('login')}
-                title="विद्यार्थी लॉगिन करें"
-              />
-
-              <Nav3DButton
-                icon={<CreditCard className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                label="डिजिटल ID"
-                subLabel="Sponsor ID"
-                isActive={activeWindow === 'idcard'}
-                themeColor="amber"
-                onClick={() => setActiveWindow('idcard')}
-                title="डिजिटल 🆔 कार्ड एवं स्पॉन्सर सत्यापन"
-              />
-
-              {siteConfig.showWhatsAppSupport ? (
-                <Nav3DButton
-                  icon={<MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                  label="WhatsApp"
-                  subLabel="सपोर्ट"
-                  isSpecial={true}
-                  themeColor="emerald"
-                  onClick={handleOpenWhatsAppAdmin}
-                  title="24x7 एडमिन हेल्पलाइन व WhatsApp सहायता"
-                  textBoxBg="#000000"
-                />
-              ) : (
-                <Nav3DButton
-                  icon={<Send className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
-                  label="Telegram"
-                  subLabel="हेल्पडेस्क"
-                  isSpecial={true}
-                  themeColor="blue"
-                  onClick={() => openExternalUrl(siteConfig.telegramLink || 'https://t.me/NEWUSERHELPLINE')}
-                  title="24x7 एडमिन Telegram सहायता (@NEWUSERHELPLINE)"
-                  textBoxBg="#000000"
-                />
-              )}
             </div>
           )}
         </div>

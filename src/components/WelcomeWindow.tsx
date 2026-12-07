@@ -243,14 +243,14 @@ export const WelcomeWindow: React.FC<WelcomeWindowProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-display font-black text-sm sm:text-base tracking-tight text-white drop-shadow-sm">
-                  Achievers Club Community
+                  ACC GAMING INDIA
                 </span>
                 <span className="bg-gradient-to-r from-orange-500 via-white to-emerald-500 text-slate-950 font-black text-[9px] px-1.5 py-0.2 rounded-full border border-white/50 tracking-wider">
                   🇮🇳 INDIA
                 </span>
               </div>
               <span className="text-[10.5px] text-amber-300 font-bold block break-words leading-tight">
-                🌟 स्वागतम विंडो • Official Welcome Window (हिंदी & English)
+                🎮 स्वागतम विंडो • Voice Rooms &amp; Party Games (हिंदी &amp; English)
               </span>
             </div>
           </div>
@@ -399,9 +399,9 @@ export const WelcomeWindow: React.FC<WelcomeWindowProps> = ({
                   <p className="text-xs sm:text-sm font-bold text-sky-200 flex items-center gap-1.5 flex-wrap">
                     <span>नमस्ते,</span>
                     <span className="text-white bg-white/15 px-2 py-0.5 rounded-md border border-white/20 font-black">
-                      {currentUser ? currentUser.fullName : 'मान्यवर विद्यार्थी (Respected Student)'}
+                      {currentUser ? currentUser.fullName : 'प्रिय खिलाड़ी (Dear Player)'}
                     </span>
-                    <span>जी! Welcome to Achievers Club Community (ACC)</span>
+                    <span>जी! Welcome to ACC GAMING INDIA</span>
                   </p>
                 </div>
 
@@ -533,14 +533,18 @@ export const WelcomeWindow: React.FC<WelcomeWindowProps> = ({
               </div>
             </div>
           ) : (
-            <div className="bg-gradient-to-r from-blue-950/70 to-indigo-950/70 border border-blue-400/40 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+            <div className="bg-gradient-to-r from-violet-950/70 to-indigo-950/70 border border-violet-400/40 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
               <div className="space-y-0.5">
                 <span className="text-xs font-black text-white flex items-center gap-1.5">
                   <Award className="w-4 h-4 text-amber-300" />
-                  <span>Zero Investment Work • मात्र ₹{siteConfig.activationFee || 249} वन-टाइम लाइफटाइम</span>
+                  <span>ACC GAMING INDIA · लाइव वॉइस रूम्स &amp; 9+ पार्टी गेम्स (₹0 Free)</span>
                 </span>
                 <p className="text-[11px] text-slate-300">
-                  SWIS 3.30% फिक्स रिचार्ज कमीशन + TWIS ₹150 डायरेक्ट पेआउट! माता-पिता का UPI मान्य।
+                  केवल गेमिंग यूज़र के लिए फ्री पास! SWIS / TWIS के लिए असली प्लेटफॉर्म{' '}
+                  <a href="https://accindia.github.io" target="_blank" rel="noopener noreferrer" className="text-amber-300 underline font-bold">
+                    accindia.github.io
+                  </a>{' '}
+                  पर जाएं।
                 </p>
               </div>
 
@@ -554,7 +558,7 @@ export const WelcomeWindow: React.FC<WelcomeWindowProps> = ({
                   className="flex-1 sm:flex-none px-3.5 py-2 bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-[0_2.5px_0_#9a3412] active:translate-y-0.5 transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-slate-950 animate-pulse" />
-                  <span>रजिस्टर करें ₹{siteConfig.activationFee || 249}</span>
+                  <span>फ्री गेमिंग जॉइन (₹0)</span>
                 </button>
                 <button
                   type="button"
@@ -574,24 +578,24 @@ export const WelcomeWindow: React.FC<WelcomeWindowProps> = ({
           {/* 4 Feature Key Highlights */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
             <div className="bg-black/30 border border-white/10 p-2.5 rounded-xl text-center">
-              <span className="text-lg block mb-0.5">⚡</span>
-              <span className="text-[10px] text-slate-400 block uppercase font-bold">SWIS Income</span>
-              <span className="text-xs font-black text-emerald-400 block">3.30% Fixed</span>
+              <span className="text-lg block mb-0.5">🎙️</span>
+              <span className="text-[10px] text-slate-400 block uppercase font-bold">Voice Rooms</span>
+              <span className="text-xs font-black text-fuchsia-400 block">Live Stage</span>
             </div>
             <div className="bg-black/30 border border-white/10 p-2.5 rounded-xl text-center">
-              <span className="text-lg block mb-0.5">👥</span>
-              <span className="text-[10px] text-slate-400 block uppercase font-bold">TWIS Referral</span>
-              <span className="text-xs font-black text-blue-400 block">₹150 Payout</span>
+              <span className="text-lg block mb-0.5">🎮</span>
+              <span className="text-[10px] text-slate-400 block uppercase font-bold">Party Games</span>
+              <span className="text-xs font-black text-blue-400 block">9+ Live Games</span>
             </div>
             <div className="bg-black/30 border border-white/10 p-2.5 rounded-xl text-center">
-              <span className="text-lg block mb-0.5">🪪</span>
-              <span className="text-[10px] text-slate-400 block uppercase font-bold">Digital ID</span>
-              <span className="text-xs font-black text-amber-400 block">Lifetime Card</span>
+              <span className="text-lg block mb-0.5">🆓</span>
+              <span className="text-[10px] text-slate-400 block uppercase font-bold">Gaming Pass</span>
+              <span className="text-xs font-black text-emerald-400 block">₹0 Free ID</span>
             </div>
             <div className="bg-black/30 border border-white/10 p-2.5 rounded-xl text-center">
-              <span className="text-lg block mb-0.5">📱</span>
-              <span className="text-[10px] text-slate-400 block uppercase font-bold">Real App</span>
-              <span className="text-xs font-black text-purple-400 block">Official APK</span>
+              <span className="text-lg block mb-0.5">💼</span>
+              <span className="text-[10px] text-slate-400 block uppercase font-bold">SWIS / TWIS</span>
+              <span className="text-xs font-black text-amber-400 block">accindia.github.io</span>
             </div>
           </div>
         </div>
@@ -601,8 +605,8 @@ export const WelcomeWindow: React.FC<WelcomeWindowProps> = ({
         {/* ========================================================================= */}
         <div className="px-4 sm:px-6 py-3 bg-slate-900/95 border-t border-white/15 flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
-            <span>🇮🇳 Achievers Club Community (ACC)</span>
-            <span className="hidden sm:inline">· Start Young, Earn Big</span>
+            <span>🇮🇳 ACC GAMING INDIA</span>
+            <span className="hidden sm:inline">· Voice Rooms &amp; Party Games</span>
           </div>
 
           <div className="flex items-center gap-2">

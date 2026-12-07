@@ -1,60 +1,50 @@
 import React from 'react';
 
 // =========================================================================
-// ACHIEVERS CLUB COMMUNITY (ACC INDIA) - OFFICIAL 3D VECTOR EMBLEM MASTER LOGO
+// ACC GAMING INDIA - OFFICIAL 3D VECTOR GAMING & VOICE PARTY EMBLEM LOGO
 // =========================================================================
-// - Authentic Indian Proud Aesthetic: Indian Tiranga (Saffron, White, Green),
-//   Ashoka Chakra 24-spoke royal watermark, and bold "ACC INDIA" branding.
-// - Pure Vector SVG: 0ms load time, ZERO HTTP requests, ZERO 404 risk.
-// - "बिना साइड कट के": Mathematically perfect 500x500 circular bounds with zero edge clipping.
-// - "बिना फ्रेम के": Borderless 3D embossed medallion design without enclosing square boxes.
+// - Designed exclusively for ACC GAMING INDIA:
+//   Royal violet-indigo gaming crest, golden controller, glowing voice mic,
+//   and proud Indian Tiranga (Saffron, White, Green) accent ribbon.
+// - Pure Vector SVG: 0ms load time, ZERO HTTP requests, crystal sharp at any size.
 // =========================================================================
 
 export const ACC_OFFICIAL_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="100%" height="100%" fill="none" style="display:block;">
   <defs>
-    <!-- 3D Realistic Soft Drop Shadow -->
     <filter id="accEmblemShadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000000" flood-opacity="0.45" />
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0f0728" flood-opacity="0.45" />
     </filter>
 
-    <!-- Metallic Gold Outer Rim Linear Gradient -->
     <linearGradient id="accGoldRimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#fff8db" />
-      <stop offset="12%" stop-color="#f59e0b" />
-      <stop offset="30%" stop-color="#fbbf24" />
-      <stop offset="48%" stop-color="#fef3c7" />
-      <stop offset="62%" stop-color="#d97706" />
-      <stop offset="82%" stop-color="#b45309" />
+      <stop offset="16%" stop-color="#fbbf24" />
+      <stop offset="40%" stop-color="#f59e0b" />
+      <stop offset="65%" stop-color="#fef08a" />
+      <stop offset="85%" stop-color="#d97706" />
       <stop offset="100%" stop-color="#78350f" />
     </linearGradient>
 
-    <!-- Metallic Gold Rim Radial Bevel -->
-    <radialGradient id="accGoldRimRadial" cx="45%" cy="38%" r="62%">
-      <stop offset="68%" stop-color="#f59e0b" />
-      <stop offset="85%" stop-color="#fef08a" />
-      <stop offset="93%" stop-color="#d97706" />
-      <stop offset="100%" stop-color="#78350f" />
+    <radialGradient id="accGamingCoreGrad" cx="38%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#7c3aed" />
+      <stop offset="28%" stop-color="#4f46e5" />
+      <stop offset="62%" stop-color="#2e1065" />
+      <stop offset="100%" stop-color="#0f0728" />
     </radialGradient>
 
-    <!-- Deep Royal Navy-to-Vibrant Blue Core Disc -->
-    <radialGradient id="accCoreBlueGrad" cx="36%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#2563eb" />
-      <stop offset="22%" stop-color="#1d4ed8" />
-      <stop offset="52%" stop-color="#124296" />
-      <stop offset="80%" stop-color="#0b235e" />
-      <stop offset="100%" stop-color="#05102c" />
-    </radialGradient>
+    <linearGradient id="accNeonPinkGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
 
-    <!-- 3D Chiseled Gold Typography Gradient -->
     <linearGradient id="accTypographyGold" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#ffffff" />
-      <stop offset="18%" stop-color="#fef08a" />
-      <stop offset="48%" stop-color="#fbbf24" />
-      <stop offset="78%" stop-color="#d97706" />
-      <stop offset="100%" stop-color="#853609" />
+      <stop offset="22%" stop-color="#fef08a" />
+      <stop offset="55%" stop-color="#fbbf24" />
+      <stop offset="85%" stop-color="#d97706" />
+      <stop offset="100%" stop-color="#78350f" />
     </linearGradient>
 
-    <!-- Indian Tricolor Ribbon Gradients -->
     <linearGradient id="accTricolorSaffron" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#ff6600" />
       <stop offset="50%" stop-color="#ff9933" />
@@ -66,153 +56,101 @@ export const ACC_OFFICIAL_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vi
       <stop offset="100%" stop-color="#0b5320" />
     </linearGradient>
 
-    <!-- Curved Circular Text Paths for Engraved Perimeter -->
     <path id="accPathTopArch" d="M 68,250 A 182,182 0 0,1 432,250" fill="none" />
     <path id="accPathBottomArch" d="M 432,250 A 182,182 0 0,1 68,250" fill="none" />
   </defs>
 
-  <!-- 1. Master Coin Outer Edge & Drop Shadow -->
+  <!-- 1. Outer Metallic Gold & Violet Medallion Ring -->
   <g filter="url(#accEmblemShadow)">
     <circle cx="250" cy="250" r="238" fill="url(#accGoldRimGrad)" stroke="#78350f" stroke-width="2.5" />
-    <circle cx="250" cy="250" r="230" fill="none" stroke="#fef08a" stroke-width="1.5" opacity="0.85" />
-    <circle cx="250" cy="250" r="208" fill="#1e293b" />
-    <circle cx="250" cy="250" r="208" fill="url(#accGoldRimRadial)" />
+    <circle cx="250" cy="250" r="230" fill="none" stroke="#fef08a" stroke-width="1.6" opacity="0.9" />
+    <circle cx="250" cy="250" r="208" fill="#1e1b4b" />
+    <circle cx="250" cy="250" r="208" fill="url(#accNeonPinkGrad)" opacity="0.32" />
   </g>
 
-  <!-- 2. Perimeter Coin Milling Studs (Beaded Ring Accent) -->
-  <circle cx="250" cy="250" r="222" fill="none" stroke="#fffbeb" stroke-width="2.2" stroke-dasharray="3,8" opacity="0.75" />
+  <!-- 2. Perimeter Milling Studs -->
+  <circle cx="250" cy="250" r="222" fill="none" stroke="#fffbeb" stroke-width="2.2" stroke-dasharray="3,8" opacity="0.8" />
 
-  <!-- 3. Engraved Outer Ring Typography (Top Arch: ACHIEVERS CLUB COMMUNITY) -->
-  <text font-family="Roboto, sans-serif" font-weight="900" font-size="19.5" fill="#451a03" letter-spacing="3.5" stroke="#fef3c7" stroke-width="0.7" paint-order="stroke fill">
+  <!-- 3. Top Arch Text: ACC GAMING INDIA -->
+  <text font-family="Roboto, sans-serif" font-weight="900" font-size="22" fill="#2e1065" letter-spacing="4.5" stroke="#fef3c7" stroke-width="0.9" paint-order="stroke fill">
     <textPath href="#accPathTopArch" startOffset="50%" text-anchor="middle">
-      ACHIEVERS CLUB COMMUNITY
+      ACC GAMING INDIA
     </textPath>
   </text>
 
-  <!-- Engraved Outer Ring Typography (Bottom Arch: ★ START YOUNG • RETIRE YOUNG ★) -->
-  <text font-family="Roboto, sans-serif" font-weight="900" font-size="17" fill="#451a03" letter-spacing="3.2" stroke="#fef3c7" stroke-width="0.6" paint-order="stroke fill">
+  <!-- Bottom Arch Text -->
+  <text font-family="Roboto, sans-serif" font-weight="900" font-size="16" fill="#2e1065" letter-spacing="2.8" stroke="#fef3c7" stroke-width="0.7" paint-order="stroke fill">
     <textPath href="#accPathBottomArch" startOffset="50%" text-anchor="middle">
-      ★ START YOUNG • RETIRE YOUNG ★
+      ★ VOICE ROOMS • PARTY GAMES ★
     </textPath>
   </text>
 
-  <!-- Flanking 5-Point Stars on Golden Rim -->
+  <!-- Flanking Stars -->
   <g fill="#451a03" stroke="#fef3c7" stroke-width="0.5">
     <path d="M 64,250 l 4,8 l 9,1 l -6.5,6.5 l 1.5,9 l -8,-4.5 l -8,4.5 l 1.5,-9 l -6.5,-6.5 l 9,-1 z" transform="translate(4, -8) scale(0.65)" />
     <path d="M 64,250 l 4,8 l 9,1 l -6.5,6.5 l 1.5,9 l -8,-4.5 l -8,4.5 l 1.5,-9 l -6.5,-6.5 l 9,-1 z" transform="translate(390, -8) scale(0.65)" />
   </g>
 
-  <!-- 4. Indian Tricolor (Tiranga) Border Rings -->
-  <!-- Top Saffron Halo Ring -->
-  <path d="M 86,250 A 164,164 0 0,1 414,250" fill="none" stroke="#ff9933" stroke-width="4" stroke-linecap="round" />
-  <!-- Bottom India Green Halo Ring -->
-  <path d="M 414,250 A 164,164 0 0,1 86,250" fill="none" stroke="#138808" stroke-width="4" stroke-linecap="round" />
-  <!-- Center White Separation Pinstripe -->
-  <circle cx="250" cy="250" r="160" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.9" />
+  <!-- 4. Indian Tricolor (Tiranga) Halo Rings -->
+  <path d="M 86,250 A 164,164 0 0,1 414,250" fill="none" stroke="#ff9933" stroke-width="4.5" stroke-linecap="round" />
+  <path d="M 414,250 A 164,164 0 0,1 86,250" fill="none" stroke="#138808" stroke-width="4.5" stroke-linecap="round" />
+  <circle cx="250" cy="250" r="160" fill="none" stroke="#ffffff" stroke-width="1.6" opacity="0.92" />
 
-  <!-- 5. Core Royal Navy Blue Medallion Disc -->
-  <circle cx="250" cy="250" r="156" fill="url(#accCoreBlueGrad)" />
+  <!-- 5. Royal Violet-Indigo Gaming Core Disc -->
+  <circle cx="250" cy="250" r="156" fill="url(#accGamingCoreGrad)" />
 
-  <!-- 6. Ashoka Chakra 24-Spoke Subtle Watermark Motif in Core -->
-  <g stroke="#60a5fa" stroke-width="0.8" opacity="0.25" transform="translate(250, 235)">
-    <circle cx="0" cy="0" r="130" fill="none" stroke="#93c5fd" stroke-width="1.2" />
-    <circle cx="0" cy="0" r="115" fill="none" stroke="#fbbf24" stroke-width="0.8" stroke-dasharray="3,5" />
-    <circle cx="0" cy="0" r="28" fill="none" stroke="#93c5fd" stroke-width="1.5" />
-    <circle cx="0" cy="0" r="6" fill="#fbbf24" />
-    <!-- 24 Radiating Spokes of Ashoka Chakra -->
-    <line x1="0" y1="0" x2="130.0" y2="0.0" />
-    <line x1="0" y1="0" x2="125.6" y2="33.6" />
-    <line x1="0" y1="0" x2="112.6" y2="65.0" />
-    <line x1="0" y1="0" x2="91.9" y2="91.9" />
-    <line x1="0" y1="0" x2="65.0" y2="112.6" />
-    <line x1="0" y1="0" x2="33.6" y2="125.6" />
-    <line x1="0" y1="0" x2="0.0" y2="130.0" />
-    <line x1="0" y1="0" x2="-33.6" y2="125.6" />
-    <line x1="0" y1="0" x2="-65.0" y2="112.6" />
-    <line x1="0" y1="0" x2="-91.9" y2="91.9" />
-    <line x1="0" y1="0" x2="-112.6" y2="65.0" />
-    <line x1="0" y1="0" x2="-125.6" y2="33.6" />
-    <line x1="0" y1="0" x2="-130.0" y2="0.0" />
-    <line x1="0" y1="0" x2="-125.6" y2="-33.6" />
-    <line x1="0" y1="0" x2="-112.6" y2="-65.0" />
-    <line x1="0" y1="0" x2="-91.9" y2="-91.9" />
-    <line x1="0" y1="0" x2="-65.0" y2="-112.6" />
-    <line x1="0" y1="0" x2="-33.6" y2="-125.6" />
-    <line x1="0" y1="0" x2="-0.0" y2="-130.0" />
-    <line x1="0" y1="0" x2="33.6" y2="-125.6" />
-    <line x1="0" y1="0" x2="65.0" y2="-112.6" />
-    <line x1="0" y1="0" x2="91.9" y2="-91.9" />
-    <line x1="0" y1="0" x2="112.6" y2="-65.0" />
-    <line x1="0" y1="0" x2="125.6" y2="-33.6" />
+  <!-- Decorative Equalizer / Starry Ring Watermark -->
+  <g stroke="#a855f7" stroke-width="1.5" opacity="0.32" transform="translate(250, 240)">
+    <circle cx="0" cy="0" r="134" fill="none" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="6,6" />
+    <circle cx="0" cy="0" r="112" fill="none" stroke="#f472b6" stroke-width="1" />
   </g>
 
-  <!-- 7. Golden Victory Laurel Branches (Flanking Core) -->
-  <g fill="url(#accTypographyGold)" stroke="#78350f" stroke-width="0.4" opacity="0.95">
-    <!-- Left Wreath Leaves -->
-    <path d="M 148,270 c 6,-10 16,-12 20,-6 c -2,8 -10,12 -20,6 z" />
-    <path d="M 142,295 c 8,-8 18,-8 20,-2 c -1,8 -10,12 -20,4 z" />
-    <path d="M 148,322 c 9,-6 19,-4 20,2 c 0,8 -10,10 -20,2 z" />
-    <path d="M 166,346 c 10,-4 19,0 18,7 c -3,7 -12,7 -18,-1 z" />
-    <path d="M 194,364 c 10,-2 18,3 15,10 c -4,6 -13,4 -15,-3 z" />
-
-    <!-- Right Wreath Leaves -->
-    <path d="M 352,270 c -6,-10 -16,-12 -20,-6 c 2,8 10,12 20,6 z" />
-    <path d="M 358,295 c -8,-8 -18,-8 -20,-2 c 1,8 10,12 20,4 z" />
-    <path d="M 352,322 c -9,-6 -19,-4 -20,2 c 0,8 10,10 20,2 z" />
-    <path d="M 334,346 c -10,-4 -19,0 -18,7 c 3,7 12,7 18,-1 z" />
-    <path d="M 306,364 c -10,-2 -18,3 -15,10 c 4,6 13,4 15,-3 z" />
+  <!-- 6. Central Playful Golden Gaming Controller Illustration -->
+  <g transform="translate(154, 134)" filter="url(#accEmblemShadow)">
+    <!-- Controller Body -->
+    <path d="M 38,34 C 20,34 10,56 8,82 C 6,102 20,114 34,104 L 54,84 L 138,84 L 158,104 C 172,114 186,102 184,82 C 182,56 172,34 154,34 Z" fill="url(#accTypographyGold)" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" />
+    <!-- D-Pad Left -->
+    <rect x="34" y="54" width="24" height="8" rx="3" fill="#2e1065" />
+    <rect x="42" y="46" width="8" height="24" rx="3" fill="#2e1065" />
+    <!-- Action Buttons Right -->
+    <circle cx="146" cy="48" r="5" fill="#ec4899" />
+    <circle cx="158" cy="58" r="5" fill="#38bdf8" />
+    <circle cx="146" cy="68" r="5" fill="#22c55e" />
+    <circle cx="134" cy="58" r="5" fill="#f97316" />
+    <!-- Center Voice Mic Spark Icon inside controller -->
+    <rect x="90" y="43" width="12" height="19" rx="6" fill="#2e1065" />
+    <path d="M 85,57 A 11,11 0 0,0 107,57" stroke="#2e1065" stroke-width="2.5" stroke-linecap="round" fill="none" />
+    <line x1="96" y1="68" x2="96" y2="74" stroke="#2e1065" stroke-width="2.5" stroke-linecap="round" />
   </g>
 
-  <!-- 8. Centerpiece 3D Monogram Typography: "ACC" -->
+  <!-- 7. Bold 3D Center Typography: "ACC" -->
   <g>
-    <!-- Deep Extrusion Drop Shadows -->
-    <text x="250" y="234" font-family="Roboto, sans-serif" font-weight="900" font-size="96" text-anchor="middle" fill="#030a1c" letter-spacing="4">
+    <text x="250" y="294" font-family="Roboto, sans-serif" font-weight="900" font-size="68" text-anchor="middle" fill="#0f0728" letter-spacing="4">
       ACC
     </text>
-    <text x="250" y="231" font-family="Roboto, sans-serif" font-weight="900" font-size="96" text-anchor="middle" fill="#78350f" letter-spacing="4">
-      ACC
-    </text>
-    <!-- Chiseled Front Face in 3D Gold Gradient -->
-    <text x="250" y="228" font-family="Roboto, sans-serif" font-weight="900" font-size="96" text-anchor="middle" fill="url(#accTypographyGold)" stroke="#fef08a" stroke-width="1.6" letter-spacing="4" paint-order="stroke fill">
+    <text x="250" y="290" font-family="Roboto, sans-serif" font-weight="900" font-size="68" text-anchor="middle" fill="url(#accTypographyGold)" stroke="#ffffff" stroke-width="1.4" letter-spacing="4" paint-order="stroke fill">
       ACC
     </text>
   </g>
 
-  <!-- 9. Proud Indian Tricolor (Tiranga) "INDIA" Badge Plaque -->
-  <g transform="translate(142, 254)">
-    <!-- Shield / Plaque Outer Frame in Gold -->
-    <rect x="0" y="0" width="216" height="38" rx="8" fill="#ffffff" stroke="url(#accGoldRimGrad)" stroke-width="2.5" filter="url(#accEmblemShadow)" />
-    
-    <!-- Top Saffron Stripe -->
-    <path d="M 2,2 h 212 a 6,6 0 0,1 0,0 v 11 h -212 z" fill="url(#accTricolorSaffron)" />
-    
-    <!-- Middle White Stripe -->
-    <rect x="2" y="13" width="212" height="12" fill="#ffffff" />
-    
-    <!-- Bottom India Green Stripe -->
-    <path d="M 2,25 h 212 v 5 a 6,6 0 0,1 -6,6 h -200 a 6,6 0 0,1 -6,-6 z" fill="url(#accTricolorGreen)" />
-
-    <!-- Center Ashoka Blue Mini Chakra behind text -->
-    <circle cx="108" cy="19" r="8.5" fill="none" stroke="#000080" stroke-width="0.8" opacity="0.3" />
-
-    <!-- Proud Typography: "★ ACC INDIA ★" -->
-    <text x="108" y="25" font-family="Roboto, sans-serif" font-weight="900" font-size="16" text-anchor="middle" fill="#000080" letter-spacing="5" stroke="#ffffff" stroke-width="0.5" paint-order="stroke fill">
-      ★ ACC INDIA ★
+  <!-- 8. Proud Indian Tricolor Plaque: "GAMING INDIA" -->
+  <g transform="translate(124, 304)">
+    <rect x="0" y="0" width="252" height="38" rx="10" fill="#ffffff" stroke="url(#accGoldRimGrad)" stroke-width="2.5" filter="url(#accEmblemShadow)" />
+    <path d="M 2,2 h 248 v 11 h -248 z" fill="url(#accTricolorSaffron)" />
+    <rect x="2" y="13" width="248" height="12" fill="#ffffff" />
+    <path d="M 2,25 h 248 v 5 a 8,8 0 0,1 -8,8 h -232 a 8,8 0 0,1 -8,-8 z" fill="url(#accTricolorGreen)" />
+    <text x="126" y="24.5" font-family="Roboto, sans-serif" font-weight="900" font-size="14.5" text-anchor="middle" fill="#000080" letter-spacing="3.2" stroke="#ffffff" stroke-width="0.6" paint-order="stroke fill">
+      ★ GAMING INDIA ★
     </text>
   </g>
 
-  <!-- 10. Secondary National Mission Tagline: SWIS • TWIS -->
-  <g transform="translate(0, 318)">
-    <rect x="150" y="-12" width="200" height="20" rx="10" fill="#0b235e" stroke="url(#accGoldRimGrad)" stroke-width="1" />
-    <text x="250" y="2" font-family="Roboto, sans-serif" font-weight="800" font-size="11.5" text-anchor="middle" fill="#fef08a" letter-spacing="2">
-      SWIS 3.30% • TWIS ₹150
+  <!-- 9. Bottom Tagline Badge -->
+  <g transform="translate(0, 366)">
+    <rect x="148" y="-12" width="204" height="20" rx="10" fill="#1e1b4b" stroke="url(#accGoldRimGrad)" stroke-width="1.2" />
+    <text x="250" y="2" font-family="Roboto, sans-serif" font-weight="900" font-size="11" text-anchor="middle" fill="#fef08a" letter-spacing="1.6">
+      PLAY • VOICE • FRIENDS
     </text>
   </g>
-
-  <!-- Bottom National Pride Motto -->
-  <text x="250" y="345" font-family="sans-serif" font-weight="800" font-size="10" text-anchor="middle" fill="#ffffff" letter-spacing="1.5" opacity="0.95">
-    आत्मनिर्भर भारत • डिजिटल युवा
-  </text>
 </svg>`;
 
 // Base64 Data URI for instantaneous Canvas drawing without ANY network call
@@ -221,7 +159,6 @@ export const ACC_LOGO_DATA_URI =
     ? `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(ACC_OFFICIAL_LOGO_SVG)))}`
     : `data:image/svg+xml;utf8,${encodeURIComponent(ACC_OFFICIAL_LOGO_SVG)}`;
 
-// Universal logo URL (guaranteed to resolve in canvas, image tags, or offline)
 export const ACC_LOGO_URL = ACC_LOGO_DATA_URI;
 
 interface AccLogoProps {
@@ -233,15 +170,12 @@ interface AccLogoProps {
 }
 
 /**
- * Universal Official ACC INDIA 3D Medallion Logo Component
- * - Authentic Indian Aesthetic: Indian Tiranga & Ashoka Chakra with bold ACC INDIA
- * - Pure Vector SVG: Always 100% visible on ALL devices, screens, webviews, and browsers
- * - Zero HTTP Requests: Renders in 0ms with zero network or proxy dependency
+ * Universal Official ACC GAMING INDIA 3D Emblem Logo Component
  */
 export const AccLogo: React.FC<AccLogoProps> = ({
   className = '',
   size = 'md',
-  alt = 'Achievers Club Community (ACC INDIA) Official Logo',
+  alt = 'ACC GAMING INDIA Official Logo',
   watermark = false,
   spin3d = false,
 }) => {
@@ -260,7 +194,7 @@ export const AccLogo: React.FC<AccLogoProps> = ({
       className={`inline-flex items-center justify-center shrink-0 select-none aspect-square transition-transform ${
         spin3d ? 'acc-logo-3d-stage' : ''
       } ${
-        watermark ? 'opacity-15 pointer-events-none' : 'drop-shadow-[0_4px_12px_rgba(0,0,0,0.28)]'
+        watermark ? 'opacity-15 pointer-events-none' : 'drop-shadow-[0_4px_12px_rgba(91,33,182,0.32)]'
       } ${sizeClasses} ${className}`}
       title={alt}
       aria-label={alt}
