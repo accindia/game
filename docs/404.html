@@ -4,18 +4,13 @@
     <meta charset="utf-8" />
     <title>Achievers Club Community (ACC)</title>
     <script type="text/javascript">
-      // Universal GitHub Pages SPA Redirect (Supports root domain accindia.github.io, /docs/, and /repo-name/)
+      // Universal GitHub Pages SPA Redirect (Supports /<repo>/, /<repo>/docs/, and root domain)
+      // Strictly preserves project repo subpaths like /game/ so it never redirects away to accindia.github.io/
       (function () {
         var l = window.location;
         var origin = l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '');
-
-        // Loop guard: if we already redirected with ?/, go cleanly to root to avoid infinite loop
-        if (l.search && l.search.indexOf('?/') === 0) {
-          l.replace(origin + '/' + l.hash);
-          return;
-        }
-
         var pathSegments = l.pathname.split('/').filter(Boolean);
+
         if (pathSegments.length === 0) {
           l.replace(origin + '/' + l.search + l.hash);
           return;
@@ -28,28 +23,62 @@
           l.replace(origin + base + '/?/' + route + query + l.hash);
         }
 
-        // If hosted under /docs/ directly
+        // Loop guard: if we already redirected with ?/, stay inside the detected repo base
+        var alreadyRedirected = Boolean(l.search && l.search.indexOf('?/') === 0);
+
         if (pathSegments[0] === 'docs') {
-          redirectToBase(1);
+          if (alreadyRedirected) {
+            l.replace(origin + '/docs/' + l.hash);
+          } else {
+            redirectToBase(1);
+          }
           return;
         }
 
-        // Probe whether /<firstSegment>/index.html exists (project repo or /docs) vs root domain route (accindia.github.io)
-        try {
-          fetch(origin + '/' + pathSegments[0] + '/acc_logo.svg', { method: 'HEAD', cache: 'no-store' })
-            .then(function (res) {
-              if (res.ok) {
-                redirectToBase(1);
-              } else {
-                redirectToBase(0);
-              }
-            })
-            .catch(function () {
-              redirectToBase(0);
-            });
-        } catch (e) {
-          redirectToBase(0);
+        if (pathSegments.length >= 2 && pathSegments[1] === 'docs') {
+          if (alreadyRedirected) {
+            l.replace(origin + '/' + pathSegments[0] + '/docs/' + l.hash);
+          } else {
+            redirectToBase(2);
+          }
+          return;
         }
+
+        var repoSlug = pathSegments[0];
+        var repoBaseUrl = origin + '/' + repoSlug + '/';
+        var repoDocsUrl = origin + '/' + repoSlug + '/docs/';
+
+        Promise.all([
+          fetch(repoBaseUrl + 'acc_logo.svg', { method: 'HEAD', cache: 'no-store' })
+            .then(function (r) { return r.ok; })
+            .catch(function () { return false; }),
+          fetch(repoDocsUrl + 'index.html', { method: 'HEAD', cache: 'no-store' })
+            .then(function (r) { return r.ok; })
+            .catch(function () { return false; })
+        ]).then(function (results) {
+          var hasRepoRootApp = results[0];
+          var hasRepoDocsApp = results[1];
+
+          if (hasRepoRootApp) {
+            if (alreadyRedirected) {
+              l.replace(repoBaseUrl + l.hash);
+            } else {
+              redirectToBase(1);
+            }
+            return;
+          }
+
+          if (hasRepoDocsApp) {
+            l.replace(repoDocsUrl + l.search + l.hash);
+            return;
+          }
+
+          if (alreadyRedirected) {
+            l.replace(origin + '/' + l.hash);
+          } else {
+            redirectToBase(0);
+          }
+        });
       })();
     </script>
   </head>
