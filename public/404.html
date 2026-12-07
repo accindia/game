@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="hi">
+  <head>
+    <meta charset="utf-8" />
+    <title>Achievers Club Community (ACC)</title>
+    <script type="text/javascript">
+      // Universal GitHub Pages SPA Redirect (Supports /<repo>/, /<repo>/docs/, and root domain)
+      // Strictly preserves project repo subpaths like /game/ so it never redirects away to accindia.github.io/
+      (function () {
+        var l = window.location;
+        var origin = l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '');
+        var pathSegments = l.pathname.split('/').filter(Boolean);
+
+        if (pathSegments.length === 0) {
+          l.replace(origin + '/' + l.search + l.hash);
+          return;
+        }
+
+        function redirectToBase(keepCount) {
+          var base = keepCount > 0 ? '/' + pathSegments.slice(0, keepCount).join('/') : '';
+          var route = pathSegments.slice(keepCount).join('/').replace(/&/g, '~and~');
+          var query = l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '';
+          l.replace(origin + base + '/?/' + route + query + l.hash);
+        }
+
+        // Loop guard: if we already redirected with ?/, stay inside the detected repo base
+        var alreadyRedirected = Boolean(l.search && l.search.indexOf('?/') === 0);
+
+        if (pathSegments[0] === 'docs') {
+          if (alreadyRedirected) {
+            l.replace(origin + '/docs/' + l.hash);
+          } else {
+            redirectToBase(1);
+          }
+          return;
+        }
+
+        if (pathSegments.length >= 2 && pathSegments[1] === 'docs') {
+          if (alreadyRedirected) {
+            l.replace(origin + '/' + pathSegments[0] + '/docs/' + l.hash);
+          } else {
+            redirectToBase(2);
+          }
+          return;
+        }
+
+        var repoSlug = pathSegments[0];
+        var repoBaseUrl = origin + '/' + repoSlug + '/';
+        var repoDocsUrl = origin + '/' + repoSlug + '/docs/';
+
+        Promise.all([
+          fetch(repoBaseUrl + 'acc_logo.svg', { method: 'HEAD', cache: 'no-store' })
+            .then(function (r) { return r.ok; })
+            .catch(function () { return false; }),
+          fetch(repoDocsUrl + 'index.html', { method: 'HEAD', cache: 'no-store' })
+            .then(function (r) { return r.ok; })
+            .catch(function () { return false; })
+        ]).then(function (results) {
+          var hasRepoRootApp = results[0];
+          var hasRepoDocsApp = results[1];
+
+          if (hasRepoRootApp) {
+            if (alreadyRedirected) {
+              l.replace(repoBaseUrl + l.hash);
+            } else {
+              redirectToBase(1);
+            }
+            return;
+          }
+
+          if (hasRepoDocsApp) {
+            l.replace(repoDocsUrl + l.search + l.hash);
+            return;
+          }
+
+          if (alreadyRedirected) {
+            l.replace(origin + '/' + l.hash);
+          } else {
+            redirectToBase(0);
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    <noscript>Achievers Club Community (ACC) - Loading...</noscript>
+  </body>
+</html>

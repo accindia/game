@@ -1,0 +1,519 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // ACC INDIA - ZERO-DELETION & SCHEMA-VALIDATED SECURITY RULES
+    // Every user profile, transaction, passbook entry, withdrawal,
+    // referral, message, and audit trail is permanently protected
+    // against deletion (allow delete: if false).
+    // ===============================================================
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 2
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidOptionalBool(data, key) {
+      return !(key in data)
+        || data[key] == null
+        || data[key] is bool;
+    }
+
+    // 1. Member validation matching Member entity
+    function isValidMember(data) {
+      return data.keys().hasAll(['accId', 'fullName', 'mobile', 'plan', 'status'])
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.accId.matches('^[A-Za-z0-9_\\-]+$')
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.mobile is string && data.mobile.size() <= 24
+        && data.plan in ['SWIS', 'TWIS', 'COMBO', 'GAMING']
+        && data.status in ['verified', 'pending', 'rejected']
+        && isValidOptionalString(data, 'id', 128)
+        && isValidOptionalString(data, 'whatsapp', 24)
+        && isValidOptionalString(data, 'email', 200)
+        && isValidOptionalString(data, 'sponsorId', 64)
+        && isValidOptionalString(data, 'sponsorName', 120)
+        && isValidOptionalString(data, 'utrNumber', 64)
+        && isValidOptionalString(data, 'createdAt', 64)
+        && isValidOptionalString(data, 'realAppLink', 2000)
+        && isValidOptionalBool(data, 'realAppLinkApproved')
+        && isValidOptionalString(data, 'avatarUrl', 600000)
+        && isValidOptionalString(data, 'paymentScreenshotUrl', 850000)
+        && isValidOptionalString(data, 'personalQrUrl', 600000)
+        && isValidOptionalNumber(data, 'walletBalance', 0, 10000000)
+        && isValidOptionalNumber(data, 'totalEarnings', 0, 10000000)
+        && isValidOptionalNumber(data, 'swisEarnings', 0, 10000000)
+        && isValidOptionalNumber(data, 'twisEarnings', 0, 10000000)
+        && isValidOptionalNumber(data, 'rechargesCount', 0, 1000000)
+        && isValidOptionalNumber(data, 'referralsCount', 0, 1000000)
+        && isValidOptionalString(data, 'googleVerifiedEmail', 200)
+        && isValidOptionalString(data, 'googleVerifiedAt', 64)
+        && isValidOptionalString(data, 'username', 64)
+        && isValidOptionalString(data, 'usernameLower', 64)
+        && isValidOptionalBool(data, 'mustUpdatePassword')
+        && (!('uiPreferences' in data) || data.uiPreferences == null || data.uiPreferences is map)
+        && (!('privacySettings' in data) || data.privacySettings == null || data.privacySettings is map)
+        && (!('academyCompletedLessons' in data) || data.academyCompletedLessons == null || (data.academyCompletedLessons is list && data.academyCompletedLessons.size() <= 50))
+        && isValidOptionalBool(data, 'isActive');
+    }
+
+    function isValidMemberUpdate(incoming, existing) {
+      return isValidMember(incoming)
+        && incoming.accId == existing.accId
+        && (!('createdAt' in existing) || existing.createdAt == null || incoming.createdAt == existing.createdAt);
+    }
+
+    // 2. RechargeTransaction validation (Append-only)
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['id', 'accId', 'amount', 'commissionEarned'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.amount is number && data.amount > 0 && data.amount <= 500000
+        && data.commissionEarned is number && data.commissionEarned >= 0 && data.commissionEarned <= 50000
+        && isValidOptionalString(data, 'serviceType', 64)
+        && isValidOptionalString(data, 'operator', 80)
+        && isValidOptionalString(data, 'accountNumber', 64)
+        && isValidOptionalString(data, 'timestamp', 64)
+        && isValidOptionalString(data, 'referenceId', 80);
+    }
+
+    // 3. ReferralRecord validation (Append-only)
+    function isValidReferral(data) {
+      return data.keys().hasAll(['id', 'referrerAccId', 'referredAccId', 'bonusAmount'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.referrerAccId is string && data.referrerAccId.size() >= 3 && data.referrerAccId.size() <= 64
+        && data.referredAccId is string && data.referredAccId.size() >= 3 && data.referredAccId.size() <= 64
+        && data.bonusAmount is number && data.bonusAmount >= 0 && data.bonusAmount <= 10000
+        && isValidOptionalString(data, 'referredName', 120)
+        && isValidOptionalString(data, 'date', 32);
+    }
+
+    // 4. WithdrawalRequest validation
+    function isValidWithdrawal(data) {
+      return data.keys().hasAll(['id', 'accId', 'amount', 'status'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidOptionalString(data, 'memberName', 120)
+        && isValidOptionalString(data, 'upiId', 120)
+        && isValidOptionalString(data, 'requestedAt', 64)
+        && isValidOptionalString(data, 'processedAt', 64)
+        && isValidOptionalString(data, 'notes', 400);
+    }
+
+    // 5. PassbookEntry validation (Immutable core financial fields)
+    function isValidPassbookEntry(data) {
+      return data.keys().hasAll(['id', 'accId', 'type', 'amount', 'timestamp', 'status'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.type in ['CREDIT', 'DEBIT']
+        && data.amount is number && data.amount >= 0 && data.amount <= 1000000
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.status in ['COMPLETED', 'PENDING', 'REJECTED']
+        && isValidOptionalString(data, 'memberName', 120)
+        && isValidOptionalString(data, 'category', 40)
+        && isValidOptionalString(data, 'title', 200)
+        && isValidOptionalString(data, 'description', 500)
+        && isValidOptionalString(data, 'referenceId', 80)
+        && isValidOptionalNumber(data, 'balanceAfter', 0, 10000000);
+    }
+
+    // 6. SiteConfig validation
+    function isValidSiteConfig(data) {
+      return data is map
+        && isValidOptionalString(data, 'helplinePhone', 200)
+        && isValidOptionalString(data, 'whatsappNumber', 200)
+        && isValidOptionalString(data, 'officialEmail', 240)
+        && isValidOptionalString(data, 'officialAddress', 600)
+        && isValidOptionalString(data, 'websiteUrl', 400)
+        && isValidOptionalString(data, 'telegramLink', 400)
+        && isValidOptionalString(data, 'adminSignatoryName', 160)
+        && isValidOptionalString(data, 'adminSignatoryTitle', 160)
+        && isValidOptionalString(data, 'upiId', 200)
+        && isValidOptionalString(data, 'upiReceiverName', 160)
+        && isValidOptionalString(data, 'announcementMarquee', 3000)
+        && isValidOptionalString(data, 'appDownloadUrl', 2000)
+        && isValidOptionalString(data, 'appName', 200)
+        && isValidOptionalString(data, 'appVersion', 100)
+        && isValidOptionalString(data, 'appFileSize', 100)
+        && isValidOptionalString(data, 'appDownloadNotice', 1000)
+        && isValidOptionalString(data, 'configUpdatedAt', 64)
+        && isValidOptionalString(data, 'webrtcTurnUrl', 300)
+        && isValidOptionalString(data, 'webrtcTurnUsername', 160)
+        && isValidOptionalString(data, 'webrtcTurnCredential', 240)
+        && isValidOptionalNumber(data, 'activationFee', 0, 100000)
+        && (!('academyCourses' in data) || (data.academyCourses is list && data.academyCourses.size() <= 12 && (data.academyCourses.size() == 0 || data.academyCourses[0] is map)));
+    }
+
+    // 7. ProfileEditAuditLog validation (Append-only immutable audit history)
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'accId', 'timestamp', 'changes'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.changes is list && data.changes.size() <= 50
+        && isValidOptionalString(data, 'memberName', 160);
+    }
+
+    // 8. PrivateMessage validation
+    function isValidPrivateMessage(data) {
+      return data.keys().hasAll(['id', 'userAccId', 'senderRole', 'senderAccId', 'senderName', 'text', 'timestamp'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.userAccId is string && data.userAccId.size() >= 1 && data.userAccId.size() <= 128
+        && data.senderRole in ['admin', 'user']
+        && data.senderAccId is string && data.senderAccId.size() >= 1 && data.senderAccId.size() <= 64
+        && data.senderName is string && data.senderName.size() <= 120
+        && data.text is string && data.text.size() <= 5000
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && isValidOptionalString(data, 'mediaUrl', 650000)
+        && isValidOptionalBool(data, 'isRead');
+    }
+
+    // 9. ChatGroup validation
+    function isValidChatGroup(data) {
+      return data.keys().hasAll(['id', 'name', 'creatorAccId', 'creatorName', 'members', 'createdAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.creatorAccId is string && data.creatorAccId.size() >= 2 && data.creatorAccId.size() <= 64
+        && data.creatorName is string && data.creatorName.size() <= 120
+        && data.members is list && data.members.size() <= 500
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'description', 500);
+    }
+
+    // 10. Friendship validation
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['id', 'user1AccId', 'user2AccId', 'status', 'requesterAccId', 'createdAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.user1AccId is string && data.user1AccId.size() >= 3 && data.user1AccId.size() <= 64
+        && data.user2AccId is string && data.user2AccId.size() >= 3 && data.user2AccId.size() <= 64
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.requesterAccId is string && data.requesterAccId.size() >= 3 && data.requesterAccId.size() <= 64
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // 11. SocialNotification validation
+    function isValidSocialNotification(data) {
+      return data.keys().hasAll(['id', 'recipientAccId', 'senderAccId', 'type', 'title', 'timestamp'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.recipientAccId is string && data.recipientAccId.size() >= 3 && data.recipientAccId.size() <= 64
+        && data.senderAccId is string && data.senderAccId.size() >= 3 && data.senderAccId.size() <= 64
+        && data.type in ['message', 'friend_request', 'friend_accept', 'profile_view', 'group_invite']
+        && data.title is string && data.title.size() <= 160
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && isValidOptionalString(data, 'body', 500)
+        && isValidOptionalBool(data, 'isRead');
+    }
+
+    // 12. ProfileView validation
+    function isValidProfileView(data) {
+      return data.keys().hasAll(['targetAccId', 'visitorAccId', 'visitedAt'])
+        && data.targetAccId is string && data.targetAccId.size() >= 3 && data.targetAccId.size() <= 64
+        && data.visitorAccId is string && data.visitorAccId.size() >= 3 && data.visitorAccId.size() <= 64
+        && data.visitedAt is string && data.visitedAt.size() <= 64;
+    }
+
+    // 13. PlayerProfile validation (Live XP, Level, Coins & Growth)
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll(['accId', 'fullName', 'xp', 'level', 'coins', 'updatedAt'])
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.xp is number && data.xp >= 0 && data.xp <= 10000000
+        && data.level is number && data.level >= 1 && data.level <= 500
+        && data.coins is number && data.coins >= 0 && data.coins <= 10000000
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && isValidOptionalString(data, 'avatarUrl', 600000)
+        && isValidOptionalString(data, 'avatarFrame', 80)
+        && isValidOptionalString(data, 'rankTitle', 80)
+        && isValidOptionalString(data, 'lastDailyClaimAt', 64)
+        && isValidOptionalString(data, 'lastSpinAt', 64)
+        && isValidOptionalNumber(data, 'wins', 0, 1000000)
+        && isValidOptionalNumber(data, 'gamesPlayed', 0, 1000000)
+        && isValidOptionalNumber(data, 'giftsSent', 0, 1000000)
+        && isValidOptionalNumber(data, 'giftsReceived', 0, 1000000)
+        && isValidOptionalNumber(data, 'voiceMinutes', 0, 10000000)
+        && isValidOptionalNumber(data, 'streakDays', 0, 10000)
+        && isValidOptionalString(data, 'activeEntryEffect', 64)
+        && (!('badges' in data) || (data.badges is list && data.badges.size() <= 30 && (data.badges.size() == 0 || data.badges[0] is string)))
+        && (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 40 && (data.unlockedItems.size() == 0 || data.unlockedItems[0] is string)))
+        && (!('attendanceHistory' in data) || (data.attendanceHistory is list && data.attendanceHistory.size() <= 60 && (data.attendanceHistory.size() == 0 || data.attendanceHistory[0] is string)));
+    }
+
+    // 14. PartyRoom validation
+    function isValidPartyRoom(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'hostAccId', 'hostName', 'seats', 'isActive', 'createdAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category in ['party', 'music', 'gaming', 'study', 'comedy']
+        && data.hostAccId is string && data.hostAccId.size() >= 3 && data.hostAccId.size() <= 64
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 120
+        && data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 12
+        && data.isActive is bool
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'topic', 240)
+        && isValidOptionalString(data, 'hostAvatar', 600000)
+        && isValidOptionalString(data, 'themeGradient', 120)
+        && isValidOptionalString(data, 'wallpaperId', 64)
+        && isValidOptionalString(data, 'cinemaVideoUrl', 500)
+        && isValidOptionalBool(data, 'cinemaPlaying')
+        && isValidOptionalNumber(data, 'cinemaSeconds', 0, 86400)
+        && isValidOptionalString(data, 'cinemaUpdatedAt', 64)
+        && isValidOptionalString(data, 'roomMode', 32)
+        && isValidOptionalString(data, 'activeMusicMood', 32)
+        && isValidOptionalString(data, 'updatedAt', 64)
+        && isValidOptionalBool(data, 'isLocked')
+        && isValidOptionalNumber(data, 'totalGiftsCoins', 0, 100000000)
+        && (!('listeners' in data) || (data.listeners is list && data.listeners.size() <= 100 && (data.listeners.size() == 0 || data.listeners[0] is map)));
+    }
+
+    // 15. PartyRoomMessage validation (Append-only)
+    function isValidPartyRoomMessage(data) {
+      return data.keys().hasAll(['id', 'roomId', 'senderAccId', 'senderName', 'type', 'text', 'timestamp'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.roomId is string && data.roomId.size() >= 2 && data.roomId.size() <= 128
+        && data.senderAccId is string && data.senderAccId.size() >= 3 && data.senderAccId.size() <= 64
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.type in ['chat', 'gift', 'system', 'reaction']
+        && data.text is string && data.text.size() <= 1000
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && isValidOptionalNumber(data, 'senderLevel', 1, 500)
+        && isValidOptionalString(data, 'giftName', 80)
+        && isValidOptionalString(data, 'giftEmoji', 24)
+        && isValidOptionalNumber(data, 'giftCoins', 0, 100000)
+        && isValidOptionalString(data, 'targetAccId', 64);
+    }
+
+    // 16. VoiceSignal validation (WebRTC Signaling, Append-only)
+    function isValidVoiceSignal(data) {
+      return data.keys().hasAll(['id', 'roomId', 'fromAccId', 'toAccId', 'type', 'payload', 'createdAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.roomId is string && data.roomId.size() >= 2 && data.roomId.size() <= 128
+        && data.fromAccId is string && data.fromAccId.size() >= 3 && data.fromAccId.size() <= 64
+        && data.toAccId is string && data.toAccId.size() >= 3 && data.toAccId.size() <= 64
+        && data.type in ['offer', 'answer', 'ice']
+        && data.payload is string && data.payload.size() <= 20000
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    // 17. MultiplayerGameMatch validation
+    function isValidGameMatch(data) {
+      return data.keys().hasAll(['id', 'gameType', 'title', 'hostAccId', 'hostName', 'status', 'players', 'boardState', 'createdAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.gameType in ['tictactoe', 'ludo_sprint', 'quiz_battle', 'number_clash', 'whos_spy', 'lucky_bingo']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.hostAccId is string && data.hostAccId.size() >= 3 && data.hostAccId.size() <= 64
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 120
+        && data.status in ['waiting', 'playing', 'finished']
+        && data.players is list && data.players.size() >= 1 && data.players.size() <= 4 && data.players[0] is map
+        && data.boardState is string && data.boardState.size() <= 15000
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'currentTurnAccId', 64)
+        && isValidOptionalString(data, 'winnerAccId', 64)
+        && isValidOptionalString(data, 'updatedAt', 64)
+        && isValidOptionalNumber(data, 'maxPlayers', 2, 4)
+        && isValidOptionalNumber(data, 'entryCoins', 0, 10000)
+        && isValidOptionalNumber(data, 'prizeXp', 0, 10000)
+        && isValidOptionalNumber(data, 'prizeCoins', 0, 50000)
+        && isValidOptionalNumber(data, 'round', 0, 100);
+    }
+
+    // 18. MomentPost validation (Facebook-style community posts)
+    function isValidMomentPost(data) {
+      return data.keys().hasAll(['id', 'authorAccId', 'authorName', 'text', 'visibility', 'likes', 'comments', 'createdAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 128
+        && data.authorAccId is string && data.authorAccId.size() >= 3 && data.authorAccId.size() <= 64
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.text is string && data.text.size() <= 4000
+        && data.visibility in ['public', 'friends']
+        && data.likes is list && data.likes.size() <= 5000
+        && data.comments is list && data.comments.size() <= 1000
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && isValidOptionalString(data, 'authorUsername', 64)
+        && isValidOptionalString(data, 'authorAvatar', 600000)
+        && isValidOptionalString(data, 'authorAvatarFrame', 80)
+        && isValidOptionalString(data, 'imageUrl', 600000)
+        && isValidOptionalString(data, 'feeling', 120);
+    }
+
+    // ===============================================================
+    // COLLECTION RULES (DELETE PERMANENTLY LOCKED TO FALSE)
+    // ===============================================================
+
+    match /members/{memberId} {
+      allow get: if isValidId(memberId);
+      allow list: if true;
+      allow create: if isValidId(memberId) && isValidMember(request.resource.data);
+      allow update: if isValidId(memberId) && isValidMemberUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId);
+      allow list: if true;
+      allow create: if isValidId(transactionId) && isValidTransaction(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId);
+      allow list: if true;
+      allow create: if isValidId(referralId) && isValidReferral(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId);
+      allow list: if true;
+      allow create: if isValidId(withdrawalId) && isValidWithdrawal(request.resource.data);
+      allow update: if isValidId(withdrawalId)
+        && isValidWithdrawal(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.accId == resource.data.accId
+        && request.resource.data.amount == resource.data.amount
+        && request.resource.data.requestedAt == resource.data.requestedAt;
+      allow delete: if false;
+    }
+
+    match /passbook_entries/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if true;
+      allow create: if isValidId(entryId) && isValidPassbookEntry(request.resource.data);
+      allow update: if isValidId(entryId)
+        && isValidPassbookEntry(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.accId == resource.data.accId
+        && request.resource.data.amount == resource.data.amount
+        && request.resource.data.type == resource.data.type;
+      allow delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isValidId(settingId) && isValidSiteConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /profile_audit_logs/{auditId} {
+      allow get: if isValidId(auditId);
+      allow list: if true;
+      allow create: if isValidId(auditId) && isValidAuditLog(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /private_messages/{messageId} {
+      allow get: if isValidId(messageId);
+      allow list: if true;
+      allow create: if isValidId(messageId) && isValidPrivateMessage(request.resource.data);
+      allow update: if isValidId(messageId)
+        && isValidPrivateMessage(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.senderAccId == resource.data.senderAccId;
+      allow delete: if false;
+    }
+
+    match /chat_groups/{groupId} {
+      allow get: if isValidId(groupId);
+      allow list: if true;
+      allow create, update: if isValidId(groupId) && isValidChatGroup(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /friendships/{friendshipId} {
+      allow get: if isValidId(friendshipId);
+      allow list: if true;
+      allow create, update: if isValidId(friendshipId) && isValidFriendship(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /social_notifications/{notificationId} {
+      allow get: if isValidId(notificationId);
+      allow list: if true;
+      allow create, update: if isValidId(notificationId) && isValidSocialNotification(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /profile_views/{viewId} {
+      allow get: if isValidId(viewId);
+      allow list: if true;
+      allow create: if isValidId(viewId) && isValidProfileView(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /player_profiles/{accId} {
+      allow get: if isValidId(accId);
+      allow list: if true;
+      allow create: if isValidId(accId) && isValidPlayerProfile(request.resource.data);
+      allow update: if isValidId(accId) && isValidPlayerProfile(request.resource.data) && request.resource.data.accId == resource.data.accId;
+      allow delete: if false;
+    }
+
+    match /party_rooms/{roomId} {
+      allow get: if isValidId(roomId);
+      allow list: if true;
+      allow create: if isValidId(roomId) && isValidPartyRoom(request.resource.data);
+      allow update: if isValidId(roomId) && isValidPartyRoom(request.resource.data) && request.resource.data.id == resource.data.id;
+      allow delete: if false;
+    }
+
+    match /party_messages/{messageId} {
+      allow get: if isValidId(messageId);
+      allow list: if true;
+      allow create: if isValidId(messageId) && isValidPartyRoomMessage(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /voice_signals/{signalId} {
+      allow get: if isValidId(signalId);
+      allow list: if true;
+      allow create: if isValidId(signalId) && isValidVoiceSignal(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /game_matches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if true;
+      allow create: if isValidId(matchId) && isValidGameMatch(request.resource.data);
+      allow update: if isValidId(matchId) && isValidGameMatch(request.resource.data) && request.resource.data.id == resource.data.id;
+      allow delete: if false;
+    }
+
+    match /moments/{momentId} {
+      allow get: if isValidId(momentId);
+      allow list: if true;
+      allow create: if isValidId(momentId) && isValidMomentPost(request.resource.data);
+      allow update: if isValidId(momentId)
+        && isValidMomentPost(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.authorAccId == resource.data.authorAccId;
+      allow delete: if false;
+    }
+
+    // Default Catch-All Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

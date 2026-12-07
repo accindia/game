@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="hi" class="h-full">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <meta name="google-site-verification" content="bglOouWOohETLaLWVlMpRNgIc0pB4CCfu4n5HbZxWOE" />
+    <title>Achievers Club Community (ACC) - Start Young, Retire Young</title>
+    <meta name="description" content="Official ACC portal for Self Working Income System (SWIS) & Team Working Income System (TWIS), recharge commission, member registration, and digital ID cards." />
+    <meta property="og:title" content="Achievers Club Community (ACC) - Start Young, Retire Young" />
+    <meta property="og:description" content="Official ACC portal for Self Working Income System (SWIS) & Team Working Income System (TWIS), recharge commission, member registration, and digital ID cards." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#2874f0" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="icon" type="image/svg+xml" href="./acc_logo.svg" />
+    <link rel="icon" type="image/png" href="./pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+    <!-- GitHub Pages Single Page App (SPA) Support & Trailing Slash Fix -->
+    <script type="text/javascript">
+      // 1. Force trailing slash on directory URLs so relative paths (./assets/...) never 404
+      (function() {
+        var l = window.location;
+        if (l.hostname.endsWith('github.io')) {
+          var p = l.pathname;
+          var last = p.split('/').filter(Boolean).pop() || '';
+          if (!p.endsWith('/') && !last.includes('.')) {
+            l.replace(p + '/' + l.search + l.hash);
+          }
+        }
+      })();
+    </script>
+    <script type="text/javascript">
+      // 2. Decode redirected query parameters from 404.html while preserving app root path for ./assets/
+      (function(l) {
+        if (l.search && l.search.indexOf('?/') === 0) {
+          var raw = l.search.slice(2);
+          var parts = raw.split('&');
+          var queryParts = parts.slice(1).map(function(s) {
+            return s.replace(/~and~/g, '&');
+          }).filter(Boolean);
+          var basePath = l.pathname.endsWith('/') ? l.pathname : (l.pathname + '/');
+          var restoredSearch = queryParts.length > 0 ? '?' + queryParts.join('&') : '';
+          window.history.replaceState(null, '', basePath + restoredSearch + l.hash);
+        }
+      }(window.location));
+    </script>
+  </head>
+  <body class="h-full bg-[#f1f2f4] text-slate-800 antialiased selection:bg-[#2874f0] selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // 3. Fallback: If uncompiled source index.html is served directly on GitHub Pages (/root),
+      // redirect cleanly to ./docs/ while ALWAYS preserving the repository subpath (e.g. /game/).
+      (function() {
+        if (typeof window === 'undefined') return;
+        var l = window.location;
+        if (!l.hostname.endsWith('github.io')) return;
+
+        var unbuiltScript = document.querySelector('script[src*="main.tsx"]');
+        if (!unbuiltScript || l.pathname.indexOf('/docs/') !== -1) return;
+
+        var origin = l.origin || (l.protocol + '//' + l.host);
+        var segs = l.pathname.split('/').filter(Boolean);
+
+        // Project repo site (e.g., https://accindia.github.io/game/ -> segs[0] === 'game')
+        if (segs.length > 0 && segs[0] !== 'docs') {
+          var repoDocsUrl = origin + '/' + segs[0] + '/docs/';
+          fetch(repoDocsUrl + 'index.html', { method: 'HEAD', cache: 'no-store' })
+            .then(function(res) {
+              if (res.ok) {
+                window.location.replace(repoDocsUrl + l.search + l.hash);
+                return;
+              }
+              return fetch(origin + '/docs/index.html', { method: 'HEAD', cache: 'no-store' })
+                .then(function(rootRes) {
+                  if (rootRes.ok) {
+                    window.location.replace(origin + '/docs/' + l.search + l.hash);
+                  }
+                });
+            })
+            .catch(function() {
+              window.location.replace(repoDocsUrl + l.search + l.hash);
+            });
+          return;
+        }
+
+        // Root user/org site (e.g., https://accindia.github.io/)
+        window.location.replace(origin + '/docs/' + l.search + l.hash);
+      })();
+    </script>
+  </body>
+</html>
+

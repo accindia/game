@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="hi" class="h-full">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+    <meta name="google-site-verification" content="bglOouWOohETLaLWVlMpRNgIc0pB4CCfu4n5HbZxWOE" />
+    <title>Achievers Club Community (ACC) - Start Young, Retire Young</title>
+    <meta name="description" content="Official ACC portal for Self Working Income System (SWIS) & Team Working Income System (TWIS), recharge commission, member registration, and digital ID cards." />
+    <meta property="og:title" content="Achievers Club Community (ACC) - Start Young, Retire Young" />
+    <meta property="og:description" content="Official ACC portal for Self Working Income System (SWIS) & Team Working Income System (TWIS), recharge commission, member registration, and digital ID cards." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="./acc_logo.svg" />
+    <link rel="icon" type="image/jpeg" href="./acc_logo.jpg" />
+    <link rel="apple-touch-icon" href="./acc_logo.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+    <!-- GitHub Pages Single Page App (SPA) Support & Trailing Slash Fix -->
+    <script type="text/javascript">
+      // 1. Force trailing slash on directory URLs so relative paths (./assets/...) never 404
+      (function() {
+        var l = window.location;
+        if (l.hostname.endsWith('github.io')) {
+          var p = l.pathname;
+          var last = p.split('/').filter(Boolean).pop() || '';
+          if (!p.endsWith('/') && !last.includes('.')) {
+            l.replace(p + '/' + l.search + l.hash);
+          }
+        }
+      })();
+    </script>
+    <script type="text/javascript">
+      // 2. Decode redirected query parameters from 404.html while preserving app root path for ./assets/
+      (function(l) {
+        if (l.search && l.search.indexOf('?/') === 0) {
+          var raw = l.search.slice(2);
+          var parts = raw.split('&');
+          var queryParts = parts.slice(1).map(function(s) {
+            return s.replace(/~and~/g, '&');
+          }).filter(Boolean);
+          var basePath = l.pathname.endsWith('/') ? l.pathname : (l.pathname + '/');
+          var restoredSearch = queryParts.length > 0 ? '?' + queryParts.join('&') : '';
+          window.history.replaceState(null, '', basePath + restoredSearch + l.hash);
+        }
+      }(window.location));
+    </script>
+    <script type="module" crossorigin src="./assets/index-D7qGpUbQ.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-hePW80VL.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-charts-C6XhU___.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-ui-HaSrPs0P.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-firebase-CFUvMDIS.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-DCLv5XOM.css">
+  </head>
+  <body class="h-full bg-[#f1f2f4] text-slate-800 antialiased selection:bg-[#2874f0] selection:text-white">
+    <div id="root"></div>
+    <script>
+      // 3. Fallback: If uncompiled source index.html is served directly on GitHub Pages (/root), redirect cleanly to /docs/
+      (function() {
+        if (typeof window === 'undefined') return;
+        var l = window.location;
+        if (l.hostname.endsWith('github.io')) {
+          var unbuiltScript = document.querySelector('script[src*="main.tsx"]');
+          if (unbuiltScript && !l.pathname.includes('/docs/')) {
+            var origin = l.origin || (l.protocol + '//' + l.host);
+            var segs = l.pathname.split('/').filter(Boolean);
+            // If root org/user site (accindia.github.io) redirect directly to /docs/
+            // If project site (user.github.io/repo), probe or redirect cleanly
+            var targetBase = (l.hostname.toLowerCase() === 'accindia.github.io' || segs.length === 0)
+              ? '/'
+              : ('/' + segs[0] + '/');
+            window.location.replace(origin + targetBase + 'docs/' + l.search + l.hash);
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>
+

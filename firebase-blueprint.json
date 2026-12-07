@@ -1,0 +1,432 @@
+{
+  "entities": {
+    "Member": {
+      "title": "Member",
+      "description": "Student community member in Achievers Club Community",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "accId": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "whatsapp": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "plan": { "type": "string", "enum": ["SWIS", "TWIS", "COMBO", "GAMING"] },
+        "status": { "type": "string", "enum": ["verified", "pending", "rejected"] },
+        "isActive": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["member", "admin"] },
+        "sponsorId": { "type": "string", "maxLength": 64 },
+        "sponsorName": { "type": "string", "maxLength": 120 },
+        "utrNumber": { "type": "string", "maxLength": 64 },
+        "walletBalance": { "type": "number" },
+        "totalEarnings": { "type": "number" },
+        "swisEarnings": { "type": "number" },
+        "twisEarnings": { "type": "number" },
+        "rechargesCount": { "type": "number" },
+        "referralsCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "googleVerifiedEmail": { "type": "string", "maxLength": 200 },
+        "googleVerifiedAt": { "type": "string", "maxLength": 64 },
+        "username": { "type": "string", "maxLength": 64 },
+        "usernameLower": { "type": "string", "maxLength": 64 },
+        "mustUpdatePassword": { "type": "boolean" },
+        "privacySettings": { "type": "object" },
+        "uiPreferences": { "type": "object" },
+        "academyCompletedLessons": { "type": "array" }
+      },
+      "required": ["accId", "fullName", "mobile", "plan", "status"]
+    },
+    "RechargeTransaction": {
+      "title": "RechargeTransaction",
+      "description": "SWIS 3.30% mobile recharge and utility transaction",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accId": { "type": "string", "maxLength": 64 },
+        "serviceType": { "type": "string", "maxLength": 64 },
+        "operator": { "type": "string", "maxLength": 80 },
+        "accountNumber": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionEarned": { "type": "number" },
+        "status": { "type": "string", "enum": ["SUCCESS", "PENDING", "FAILED"] },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "referenceId": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["id", "accId", "amount", "commissionEarned"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "TWIS ₹150 direct referral bonus record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerAccId": { "type": "string", "maxLength": 64 },
+        "referredAccId": { "type": "string", "maxLength": 64 },
+        "referredName": { "type": "string", "maxLength": 120 },
+        "plan": { "type": "string", "enum": ["SWIS", "TWIS", "COMBO", "GAMING"] },
+        "bonusAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["credited", "pending"] },
+        "date": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "referrerAccId", "referredAccId", "bonusAmount"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Member wallet payout withdrawal request",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accId": { "type": "string", "maxLength": 64 },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["UPI", "BANK"] },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "requestedAt": { "type": "string", "maxLength": 64 },
+        "processedAt": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["id", "accId", "amount", "status"]
+    },
+    "PassbookEntry": {
+      "title": "PassbookEntry",
+      "description": "Member wallet passbook transaction ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accId": { "type": "string", "maxLength": 64 },
+        "memberName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["CREDIT", "DEBIT"] },
+        "category": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["COMPLETED", "PENDING", "REJECTED"] },
+        "referenceId": { "type": "string", "maxLength": 80 },
+        "payoutMethod": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "accId", "type", "amount", "timestamp", "status"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Dynamic company announcement, contacts, posters, and configuration",
+      "type": "object",
+      "properties": {
+        "helplinePhone": { "type": "string", "maxLength": 40 },
+        "whatsappNumber": { "type": "string", "maxLength": 40 },
+        "officialEmail": { "type": "string", "maxLength": 160 },
+        "officialAddress": { "type": "string", "maxLength": 400 },
+        "websiteUrl": { "type": "string", "maxLength": 200 },
+        "telegramLink": { "type": "string", "maxLength": 200 },
+        "adminSignatoryName": { "type": "string", "maxLength": 120 },
+        "adminSignatoryTitle": { "type": "string", "maxLength": 120 },
+        "activationFee": { "type": "number" },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "upiReceiverName": { "type": "string", "maxLength": 120 },
+        "announcementMarquee": { "type": "string", "maxLength": 2000 },
+        "configUpdatedAt": { "type": "string", "maxLength": 64 },
+        "webrtcTurnUrl": { "type": "string", "maxLength": 300 },
+        "webrtcTurnUsername": { "type": "string", "maxLength": 160 },
+        "webrtcTurnCredential": { "type": "string", "maxLength": 240 },
+        "academyCourses": { "type": "array" }
+      }
+    },
+    "ProfileEditAuditLog": {
+      "title": "ProfileEditAuditLog",
+      "description": "Immutable audit trail of profile edits (old vs new values)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accId": { "type": "string", "maxLength": 64 },
+        "memberName": { "type": "string", "maxLength": 160 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "changes": { "type": "array" }
+      },
+      "required": ["id", "accId", "timestamp", "changes"]
+    },
+    "PrivateMessage": {
+      "title": "PrivateMessage",
+      "description": "Helpdesk, sponsor, direct member, and community group messages",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userAccId": { "type": "string", "maxLength": 128 },
+        "recipientAccId": { "type": "string", "maxLength": 128 },
+        "chatType": { "type": "string", "enum": ["admin", "sponsor", "member", "group"] },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["admin", "user"] },
+        "senderAccId": { "type": "string", "maxLength": 64 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 5000 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "isRead": { "type": "boolean" }
+      },
+      "required": ["id", "userAccId", "senderRole", "senderAccId", "senderName", "text", "timestamp"]
+    },
+    "ChatGroup": {
+      "title": "ChatGroup",
+      "description": "ACC Chat & Help community group chat room",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "creatorAccId": { "type": "string", "maxLength": 64 },
+        "creatorName": { "type": "string", "maxLength": 120 },
+        "members": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "lastMessageAt": { "type": "string", "maxLength": 64 },
+        "lastMessageText": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "name", "creatorAccId", "creatorName", "members", "createdAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Member-to-member friend connections in ACC Chat & Help",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "user1AccId": { "type": "string", "maxLength": 64 },
+        "user2AccId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "requesterAccId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "acceptedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "user1AccId", "user2AccId", "status", "requesterAccId", "createdAt"]
+    },
+    "SocialNotification": {
+      "title": "SocialNotification",
+      "description": "Social notifications for friend requests, profile views, messages, and group invites",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientAccId": { "type": "string", "maxLength": 64 },
+        "senderAccId": { "type": "string", "maxLength": 64 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["message", "friend_request", "friend_accept", "profile_view", "group_invite"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "isRead": { "type": "boolean" }
+      },
+      "required": ["id", "recipientAccId", "senderAccId", "type", "title", "timestamp"]
+    },
+    "ProfileView": {
+      "title": "ProfileView",
+      "description": "Profile view telemetry event record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "targetAccId": { "type": "string", "maxLength": 64 },
+        "visitorAccId": { "type": "string", "maxLength": 64 },
+        "visitorName": { "type": "string", "maxLength": 120 },
+        "visitedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["targetAccId", "visitorAccId", "visitedAt"]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Live player growth, XP, level, coins, badges, and rank stats",
+      "type": "object",
+      "properties": {
+        "accId": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "coins": { "type": "number" },
+        "wins": { "type": "number" },
+        "gamesPlayed": { "type": "number" },
+        "giftsSent": { "type": "number" },
+        "giftsReceived": { "type": "number" },
+        "voiceMinutes": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "lastDailyClaimAt": { "type": "string", "maxLength": 64 },
+        "attendanceHistory": { "type": "array" },
+        "rankTitle": { "type": "string", "maxLength": 80 },
+        "badges": { "type": "array" },
+        "unlockedItems": { "type": "array" },
+        "activeEntryEffect": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["accId", "fullName", "xp", "level", "coins", "updatedAt"]
+    },
+    "PartyRoom": {
+      "title": "PartyRoom",
+      "description": "Live party club and multi-seat voice room state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "topic": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["party", "music", "gaming", "study", "comedy"] },
+        "hostAccId": { "type": "string", "maxLength": 64 },
+        "hostName": { "type": "string", "maxLength": 120 },
+        "themeGradient": { "type": "string", "maxLength": 120 },
+        "wallpaperId": { "type": "string", "maxLength": 64 },
+        "cinemaVideoUrl": { "type": "string", "maxLength": 500 },
+        "cinemaPlaying": { "type": "boolean" },
+        "cinemaSeconds": { "type": "number" },
+        "cinemaUpdatedAt": { "type": "string", "maxLength": 64 },
+        "roomMode": { "type": "string", "enum": ["stage", "heart", "celebration", "cinema"] },
+        "seats": { "type": "array" },
+        "listeners": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "totalGiftsCoins": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "category", "hostAccId", "hostName", "seats", "isActive", "createdAt"]
+    },
+    "PartyRoomMessage": {
+      "title": "PartyRoomMessage",
+      "description": "Live party room chat, gift notifications, and reactions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "senderAccId": { "type": "string", "maxLength": 64 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderLevel": { "type": "number" },
+        "type": { "type": "string", "enum": ["chat", "gift", "system", "reaction"] },
+        "text": { "type": "string", "maxLength": 1000 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roomId", "senderAccId", "senderName", "type", "text", "timestamp"]
+    },
+    "VoiceSignal": {
+      "title": "VoiceSignal",
+      "description": "WebRTC peer-to-peer signaling messages for party voice rooms",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "fromAccId": { "type": "string", "maxLength": 64 },
+        "toAccId": { "type": "string", "maxLength": 64 },
+        "type": { "type": "string", "enum": ["offer", "answer", "ice"] },
+        "payload": { "type": "string", "maxLength": 20000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roomId", "fromAccId", "toAccId", "type", "payload", "createdAt"]
+    },
+    "MultiplayerGameMatch": {
+      "title": "MultiplayerGameMatch",
+      "description": "Real-time multiplayer game match state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameType": { "type": "string", "enum": ["tictactoe", "ludo_sprint", "quiz_battle", "number_clash", "whos_spy", "lucky_bingo"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "hostAccId": { "type": "string", "maxLength": 64 },
+        "hostName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "maxPlayers": { "type": "number" },
+        "players": { "type": "array" },
+        "currentTurnAccId": { "type": "string", "maxLength": 64 },
+        "boardState": { "type": "string", "maxLength": 15000 },
+        "round": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "gameType", "title", "hostAccId", "hostName", "status", "players", "boardState", "createdAt"]
+    },
+    "MomentPost": {
+      "title": "MomentPost",
+      "description": "Facebook-style community moment post with text, compressed photo, feeling, likes, and comments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorAccId": { "type": "string", "maxLength": 64 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorUsername": { "type": "string", "maxLength": 64 },
+        "authorAvatar": { "type": "string", "maxLength": 600000 },
+        "authorAvatarFrame": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "imageUrl": { "type": "string", "maxLength": 600000 },
+        "feeling": { "type": "string", "maxLength": 120 },
+        "visibility": { "type": "string", "enum": ["public", "friends"] },
+        "likes": { "type": "array" },
+        "comments": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "authorAccId", "authorName", "text", "visibility", "likes", "comments", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/members/{memberId}": {
+      "schema": "Member",
+      "description": "Member registration, profiles, wallet balances, and account status"
+    },
+    "/transactions/{transactionId}": {
+      "schema": "RechargeTransaction",
+      "description": "SWIS 3.30% mobile recharge records and cashbacks"
+    },
+    "/referrals/{referralId}": {
+      "schema": "ReferralRecord",
+      "description": "TWIS ₹150 referral bonus records"
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": "WithdrawalRequest",
+      "description": "Wallet payout requests"
+    },
+    "/passbook_entries/{entryId}": {
+      "schema": "PassbookEntry",
+      "description": "Member wallet passbook ledger entries synced across devices"
+    },
+    "/settings/{settingId}": {
+      "schema": "SiteConfig",
+      "description": "Live company settings, posters, sliders, and contact info"
+    },
+    "/profile_audit_logs/{auditId}": {
+      "schema": "ProfileEditAuditLog",
+      "description": "Transparent profile modification audit history"
+    },
+    "/private_messages/{messageId}": {
+      "schema": "PrivateMessage",
+      "description": "Private, sponsor, helpdesk, and group chat messages"
+    },
+    "/chat_groups/{groupId}": {
+      "schema": "ChatGroup",
+      "description": "Community group chat rooms"
+    },
+    "/friendships/{friendshipId}": {
+      "schema": "Friendship",
+      "description": "Member friendship connections"
+    },
+    "/social_notifications/{notificationId}": {
+      "schema": "SocialNotification",
+      "description": "Member social notifications"
+    },
+    "/profile_views/{viewId}": {
+      "schema": "ProfileView",
+      "description": "Profile visitor tracking events"
+    },
+    "/player_profiles/{accId}": {
+      "schema": "PlayerProfile",
+      "description": "Live player growth, XP, levels, coins, and badges"
+    },
+    "/party_rooms/{roomId}": {
+      "schema": "PartyRoom",
+      "description": "Live party club rooms with voice seats and listeners"
+    },
+    "/party_messages/{messageId}": {
+      "schema": "PartyRoomMessage",
+      "description": "Live chat messages, gifts, and reactions inside party rooms"
+    },
+    "/voice_signals/{signalId}": {
+      "schema": "VoiceSignal",
+      "description": "WebRTC offer/answer/ICE signaling for voice rooms"
+    },
+    "/game_matches/{matchId}": {
+      "schema": "MultiplayerGameMatch",
+      "description": "Real-time multiplayer game lobbies and active boards"
+    },
+    "/moments/{momentId}": {
+      "schema": "MomentPost",
+      "description": "Community moments feed posts, likes, and comments"
+    }
+  }
+}
