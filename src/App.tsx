@@ -1,39 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Header } from './components/Header';
 import { WindowFrame } from './components/WindowFrame';
 import { HomeView } from './components/HomeView';
-import { RegistrationModal } from './components/RegistrationModal';
-import { LoginModal } from './components/LoginModal';
-import { VideoTrainingModal } from './components/VideoTrainingModal';
-import { UserDashboard } from './components/UserDashboard';
-import { DigitalIdCard } from './components/DigitalIdCard';
-import { CommissionCalculator } from './components/CommissionCalculator';
-import { AdminPanel } from './components/AdminPanel';
-import { LegalPages } from './components/LegalPages';
-import { StudentPortalGate } from './components/StudentPortalGate';
-import { IdCardAccessGate } from './components/IdCardAccessGate';
-import { PromotionBrandingHub } from './components/PromotionBrandingHub';
 import { LockedFooterBar } from './components/LockedFooterBar';
-import { UserGuidelines } from './components/UserGuidelines';
-import { ReferAndEarnModal } from './components/ReferAndEarnModal';
-import { SponsorRegisterMemberModal } from './components/SponsorRegisterMemberModal';
-import { MandatoryPasswordUpdateModal } from './components/MandatoryPasswordUpdateModal';
-import { AccChatAndHelpHub } from './components/AccChatAndHelpHub';
-import { DeviceKickoutAlertModal } from './components/DeviceKickoutAlertModal';
-import { ForgotCredentialsModal } from './components/ForgotCredentialsModal';
-import { PartyClubAndGamesHub } from './components/PartyClubAndGamesHub';
 import { OfflineIndicator } from './components/PWAControls';
 import { AppFeedbackHost } from './components/AppFeedbackHost';
 import { ScreenBackgroundLayer } from './components/ScreenBackgroundLayer';
-import { BackgroundCustomizerModal } from './components/BackgroundCustomizerModal';
-import { MomentsFeed } from './components/MomentsFeed';
 import { GamingJoinModal } from './components/GamingJoinModal';
 import { getPrivacySafeDisplay } from './utils/privacyMask';
-import { ActiveWindow, Member, MultiplayerGameType, ScreenKey, SiteConfig } from './types';
+import { ActiveWindow, Member, MultiplayerGameType, PlayerProfile, ScreenKey, SiteConfig } from './types';
 import { StorageService, subscribeToSync } from './services/storage';
 import { FirestoreService } from './services/firestore';
+import { ClubService, getLocalDateKey, hasClaimedAttendanceToday } from './services/clubService';
 import {
-  FileText,
   Users,
   UserPlus,
   Video,
@@ -44,20 +23,48 @@ import {
   Phone,
   Sparkles,
   MessageCircle,
-  ExternalLink,
-  Info,
   Building2,
   FileCheck,
   ShieldAlert,
   HelpCircle,
-  Lock,
   ArrowRight,
   Megaphone,
   BookOpen,
-  Send,
   Zap,
   Gamepad2,
 } from 'lucide-react';
+
+const RegistrationModal = lazy(() => import('./components/RegistrationModal').then((m) => ({ default: m.RegistrationModal })));
+const LoginModal = lazy(() => import('./components/LoginModal').then((m) => ({ default: m.LoginModal })));
+const VideoTrainingModal = lazy(() => import('./components/VideoTrainingModal').then((m) => ({ default: m.VideoTrainingModal })));
+const UserDashboard = lazy(() => import('./components/UserDashboard').then((m) => ({ default: m.UserDashboard })));
+const DigitalIdCard = lazy(() => import('./components/DigitalIdCard').then((m) => ({ default: m.DigitalIdCard })));
+const CommissionCalculator = lazy(() => import('./components/CommissionCalculator').then((m) => ({ default: m.CommissionCalculator })));
+const AdminPanel = lazy(() => import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel })));
+const LegalPages = lazy(() => import('./components/LegalPages').then((m) => ({ default: m.LegalPages })));
+const StudentPortalGate = lazy(() => import('./components/StudentPortalGate').then((m) => ({ default: m.StudentPortalGate })));
+const IdCardAccessGate = lazy(() => import('./components/IdCardAccessGate').then((m) => ({ default: m.IdCardAccessGate })));
+const PromotionBrandingHub = lazy(() => import('./components/PromotionBrandingHub').then((m) => ({ default: m.PromotionBrandingHub })));
+const UserGuidelines = lazy(() => import('./components/UserGuidelines').then((m) => ({ default: m.UserGuidelines })));
+const ReferAndEarnModal = lazy(() => import('./components/ReferAndEarnModal').then((m) => ({ default: m.ReferAndEarnModal })));
+const SponsorRegisterMemberModal = lazy(() => import('./components/SponsorRegisterMemberModal').then((m) => ({ default: m.SponsorRegisterMemberModal })));
+const MandatoryPasswordUpdateModal = lazy(() => import('./components/MandatoryPasswordUpdateModal').then((m) => ({ default: m.MandatoryPasswordUpdateModal })));
+const AccChatAndHelpHub = lazy(() => import('./components/AccChatAndHelpHub').then((m) => ({ default: m.AccChatAndHelpHub })));
+const DeviceKickoutAlertModal = lazy(() => import('./components/DeviceKickoutAlertModal').then((m) => ({ default: m.DeviceKickoutAlertModal })));
+const ForgotCredentialsModal = lazy(() => import('./components/ForgotCredentialsModal').then((m) => ({ default: m.ForgotCredentialsModal })));
+const PartyClubAndGamesHub = lazy(() => import('./components/PartyClubAndGamesHub').then((m) => ({ default: m.PartyClubAndGamesHub })));
+const BackgroundCustomizerModal = lazy(() => import('./components/BackgroundCustomizerModal').then((m) => ({ default: m.BackgroundCustomizerModal })));
+const MomentsFeed = lazy(() => import('./components/MomentsFeed').then((m) => ({ default: m.MomentsFeed })));
+const WeeklyRewardsModal = lazy(() => import('./components/WeeklyRewardsModal').then((m) => ({ default: m.WeeklyRewardsModal })));
+
+const FastViewLoader: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center py-12">
+    <div className="flex items-center gap-2.5 bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-lg border border-violet-200 text-xs font-black text-violet-900">
+      <div className="w-4 h-4 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+      <span>लोड हो रहा है...</span>
+    </div>
+  </div>
+);
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<Member | null>(() => {
@@ -89,6 +96,20 @@ export default function App() {
     type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
     gameId?: MultiplayerGameType;
   } | null>(null);
+  const [weeklyModal, setWeeklyModal] = useState<{
+    open: boolean;
+    currentCycleDay: number;
+    completedDays: number;
+    claimedToday: boolean;
+    profile: PlayerProfile | null;
+  }>({
+    open: false,
+    currentCycleDay: 1,
+    completedDays: 0,
+    claimedToday: false,
+    profile: null,
+  });
+  const weeklyPopupCheckedRef = useRef<Set<string>>(new Set());
 
   // When a user logs in for the first time or from outside, default to dashboard if on login/register
   useEffect(() => {
@@ -96,6 +117,74 @@ export default function App() {
       setActiveWindow('dashboard');
     }
   }, [currentUser, activeWindow]);
+
+  // Once-Per-Day Arrival Weekly Rewards Popup Trigger (Live API + Cross-Device Guard)
+  useEffect(() => {
+    if (!currentUser) return;
+    if (activeWindow === 'register' || activeWindow === 'login') return;
+    if (currentUser.mustUpdatePassword || gamingAuthOpen) return;
+
+    const todayKey = getLocalDateKey();
+    const checkKey = `${currentUser.accId.toUpperCase()}:${todayKey}`;
+    if (weeklyPopupCheckedRef.current.has(checkKey)) return;
+
+    // Already shown/claimed/dismissed today across devices
+    if (currentUser.uiPreferences?.lastWeeklyPopupDate === todayKey) {
+      weeklyPopupCheckedRef.current.add(checkKey);
+      return;
+    }
+
+    weeklyPopupCheckedRef.current.add(checkKey);
+    let active = true;
+
+    const checkAndShowWeeklyPopup = async () => {
+      try {
+        const profile = await ClubService.getOrCreatePlayerProfile(currentUser);
+        if (!active) return;
+
+        if (hasClaimedAttendanceToday(profile)) {
+          return;
+        }
+
+        const status = await ClubService.fetchWeeklyRewardsStatus(currentUser.accId, profile);
+        if (!active) return;
+
+        if (!status.claimedToday && status.shouldShowPopup) {
+          // Persist once-per-day shown marker immediately so refresh never shows twice today
+          ClubService.dismissWeeklyPopupToday(currentUser.accId).catch(() => {});
+          const updatedPrefs = {
+            ...(currentUser.uiPreferences || {}),
+            lastWeeklyPopupDate: todayKey,
+            updatedAt: new Date().toISOString(),
+          };
+          const updatedMember = StorageService.updateMember(currentUser.accId, {
+            uiPreferences: updatedPrefs,
+          });
+          if (updatedMember) {
+            StorageService.setCurrentUser(updatedMember, true);
+            setCurrentUser(updatedMember);
+          }
+          FirestoreService.updateMember(currentUser.accId, { uiPreferences: updatedPrefs }).catch(() => {});
+
+          setWeeklyModal({
+            open: true,
+            currentCycleDay: status.currentCycleDay || 1,
+            completedDays: status.completedDays || 0,
+            claimedToday: false,
+            profile,
+          });
+        }
+      } catch {
+        // fail gracefully without blocking UI
+      }
+    };
+
+    const timer = setTimeout(checkAndShowWeeklyPopup, 320);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [currentUser?.accId, activeWindow, currentUser?.mustUpdatePassword, gamingAuthOpen]);
 
   // Detect ?sponsor= or ?ref= parameter from URL cleanly (zero sessionStorage)
   useEffect(() => {
@@ -424,6 +513,7 @@ export default function App() {
 
       {/* Main Single-Screen Auto-Adjusting Viewport Container */}
       <main className="relative z-10 flex-1 min-h-0 max-w-7xl w-full mx-auto px-1.5 sm:px-4 py-1 sm:py-2 flex flex-col overflow-hidden">
+        <Suspense fallback={<FastViewLoader />}>
         {/* VIEW: HOME - ACC GAMING INDIA Showcase */}
         {activeWindow === 'home' && (
           <HomeView
@@ -904,6 +994,7 @@ export default function App() {
             />
           </WindowFrame>
         )}
+        </Suspense>
       </main>
 
       {/* Permanently Locked Bottom Action Dock with Distinct Dynamic Options */}
@@ -940,47 +1031,75 @@ export default function App() {
         }}
       />
 
-      {/* CROSS-DEVICE SCREEN BACKGROUND & LIVE THEME CUSTOMIZER MODAL */}
-      {bgCustomizerOpen && currentUser && (
-        <BackgroundCustomizerModal
-          isOpen={bgCustomizerOpen}
-          currentUser={currentUser}
-          activeScreen={activeScreenKey}
-          onClose={() => setBgCustomizerOpen(false)}
-          onUpdateUser={(updatedMember) => setCurrentUser(updatedMember)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {/* ONCE-PER-DAY WEEKLY REWARDS CLAIM POPUP */}
+        {currentUser && weeklyModal.open && (
+          <WeeklyRewardsModal
+            isOpen={weeklyModal.open}
+            currentUser={currentUser}
+            playerProfile={weeklyModal.profile}
+            currentCycleDay={weeklyModal.currentCycleDay}
+            completedDays={weeklyModal.completedDays}
+            claimedToday={weeklyModal.claimedToday}
+            onClose={() => {
+              setWeeklyModal((prev) => ({ ...prev, open: false }));
+              ClubService.dismissWeeklyPopupToday(currentUser.accId).catch(() => {});
+            }}
+            onClaimSuccess={(updatedProfile) => {
+              setWeeklyModal((prev) => ({
+                ...prev,
+                profile: updatedProfile,
+                claimedToday: true,
+                completedDays: prev.currentCycleDay,
+              }));
+            }}
+          />
+        )}
 
-      {/* MANDATORY PASSWORD UPDATE MODAL (When registered by sponsor) */}
-      {currentUser && currentUser.mustUpdatePassword && (
-        <MandatoryPasswordUpdateModal
-          currentUser={currentUser}
-          onPasswordUpdated={(updatedMember) => {
-            setCurrentUser(updatedMember);
-          }}
-        />
-      )}
+        {/* CROSS-DEVICE SCREEN BACKGROUND & LIVE THEME CUSTOMIZER MODAL */}
+        {bgCustomizerOpen && currentUser && (
+          <BackgroundCustomizerModal
+            isOpen={bgCustomizerOpen}
+            currentUser={currentUser}
+            activeScreen={activeScreenKey}
+            onClose={() => setBgCustomizerOpen(false)}
+            onUpdateUser={(updatedMember) => setCurrentUser(updatedMember)}
+          />
+        )}
 
-      {/* MULTI-DEVICE SECURITY KICKOUT ALERT MODAL */}
-      <DeviceKickoutAlertModal
-        isOpen={deviceKickoutAlertOpen}
-        onClose={() => setDeviceKickoutAlertOpen(false)}
-        onGoToResetPassword={() => {
-          setDeviceKickoutAlertOpen(false);
-          setShowForgotCredentialsModal(true);
-        }}
-      />
+        {/* MANDATORY PASSWORD UPDATE MODAL (When registered by sponsor) */}
+        {currentUser && currentUser.mustUpdatePassword && (
+          <MandatoryPasswordUpdateModal
+            currentUser={currentUser}
+            onPasswordUpdated={(updatedMember) => {
+              setCurrentUser(updatedMember);
+            }}
+          />
+        )}
 
-      {/* FORGOT CREDENTIALS / PASSWORD RESET MODAL */}
-      {showForgotCredentialsModal && (
-        <ForgotCredentialsModal
-          onClose={() => setShowForgotCredentialsModal(false)}
-          onSuccessLogin={(member) => {
-            setShowForgotCredentialsModal(false);
-            handleLoginSuccess(member);
-          }}
-        />
-      )}
+        {/* MULTI-DEVICE SECURITY KICKOUT ALERT MODAL */}
+        {deviceKickoutAlertOpen && (
+          <DeviceKickoutAlertModal
+            isOpen={deviceKickoutAlertOpen}
+            onClose={() => setDeviceKickoutAlertOpen(false)}
+            onGoToResetPassword={() => {
+              setDeviceKickoutAlertOpen(false);
+              setShowForgotCredentialsModal(true);
+            }}
+          />
+        )}
+
+        {/* FORGOT CREDENTIALS / PASSWORD RESET MODAL */}
+        {showForgotCredentialsModal && (
+          <ForgotCredentialsModal
+            onClose={() => setShowForgotCredentialsModal(false)}
+            onSuccessLogin={(member) => {
+              setShowForgotCredentialsModal(false);
+              handleLoginSuccess(member);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

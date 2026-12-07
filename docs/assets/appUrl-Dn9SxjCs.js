@@ -1,0 +1,1 @@
+function e(e=`https://achieversclub.in`){if(typeof window>`u`)return e;let{origin:t,pathname:n}=window.location;return`${t}${(n||``).replace(/\/index\.html$/i,``).replace(/\/+$/,``)}`}export{e as t};

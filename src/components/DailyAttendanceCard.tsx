@@ -162,7 +162,7 @@ export const DailyAttendanceCard: React.FC<DailyAttendanceCardProps> = ({
             </div>
 
             <span className="hidden md:inline text-[11px] text-slate-200 font-semibold truncate">
-              दैनिक उपस्थिति · सप्ताह {weekNumber} · 🪙 {profile?.coins ?? 500}
+              दैनिक उपस्थिति · सप्ताह {weekNumber} · 🪙 {profile?.coins ?? 0}
             </span>
           </div>
 
@@ -288,7 +288,7 @@ export const DailyAttendanceCard: React.FC<DailyAttendanceCardProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-amber-300 text-[11px] font-mono font-bold tabular-nums">
               <Coins className="w-3 h-3" />
-              {profile?.coins ?? 500}
+              {profile?.coins ?? 0}
             </span>
           </div>
 
@@ -296,7 +296,7 @@ export const DailyAttendanceCard: React.FC<DailyAttendanceCardProps> = ({
             <span>दैनिक उपस्थिति & स्ट्रीक रिवॉर्ड</span>
           </h3>
           <p className="text-xs text-slate-300">
-            रोज़ लॉगिन करके उपस्थिति दर्ज करें और लगातार 7वें दिन तक <strong className="text-amber-300">+150 कॉइन्स व +120 XP</strong> का मेगा बोनस पाएं।
+            रोज़ लॉगिन करके Weekly Rewards Claim करें (15 से 40 कॉइन्स) और 7वें दिन <strong className="text-amber-300">Mystery Gift 🎁</strong> पाएं।
           </p>
         </div>
 

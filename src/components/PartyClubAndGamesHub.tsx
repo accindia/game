@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
   Radio,
   Gamepad2,
@@ -19,10 +19,11 @@ import {
 } from 'lucide-react';
 import { Member, MultiplayerGameType, PlayerProfile } from '../types';
 import { ClubService, computeLevelInfo } from '../services/clubService';
-import { PartyRoomView } from './PartyRoomView';
-import { MultiplayerGamesArena } from './MultiplayerGamesArena';
-import { EntertainmentServicesTab } from './EntertainmentServicesTab';
-import { PlayerGrowthHub } from './PlayerGrowthHub';
+
+const PartyRoomView = lazy(() => import('./PartyRoomView').then((m) => ({ default: m.PartyRoomView })));
+const MultiplayerGamesArena = lazy(() => import('./MultiplayerGamesArena').then((m) => ({ default: m.MultiplayerGamesArena })));
+const EntertainmentServicesTab = lazy(() => import('./EntertainmentServicesTab').then((m) => ({ default: m.EntertainmentServicesTab })));
+const PlayerGrowthHub = lazy(() => import('./PlayerGrowthHub').then((m) => ({ default: m.PlayerGrowthHub })));
 
 interface PartyClubAndGamesHubProps {
   currentUser: Member | null;
@@ -127,7 +128,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
                 title="कॉइन शॉप & डेली स्पिन खोलें"
               >
                 <Coins className="w-3.5 h-3.5 text-amber-500" />
-                <span>{playerProfile?.coins ?? 500}</span>
+                <span>{playerProfile?.coins ?? 0}</span>
                 <Plus className="w-3 h-3 text-amber-700" />
               </button>
 
@@ -138,7 +139,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
               >
                 <TrendingUp className="w-3 h-3" />
                 <span>LV.{levelInfo.level}</span>
-                <span className="hidden sm:inline font-mono text-slate-700">· {playerProfile?.xp ?? 60}XP</span>
+                <span className="hidden sm:inline font-mono text-slate-700">· {playerProfile?.xp ?? 0}XP</span>
               </button>
 
               {embeddedInDashboard && onOpenWallet && (
@@ -396,54 +397,65 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5 space-y-3">
-        {activeTab === 'party' && (
-          <PartyRoomView
-            currentUser={currentUser}
-            playerProfile={playerProfile}
-            onRequireLogin={() => {
-              setAuthNoticeSource('club');
-              setShowAuthNotice(true);
-            }}
-            onProfileUpdated={setPlayerProfile}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-2xl border border-violet-200 shadow-xs text-xs font-black text-violet-900">
+                <div className="w-4 h-4 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+                <span>लोड हो रहा है...</span>
+              </div>
+            </div>
+          }
+        >
+          {activeTab === 'party' && (
+            <PartyRoomView
+              currentUser={currentUser}
+              playerProfile={playerProfile}
+              onRequireLogin={() => {
+                setAuthNoticeSource('club');
+                setShowAuthNotice(true);
+              }}
+              onProfileUpdated={setPlayerProfile}
+            />
+          )}
 
-        {activeTab === 'games' && (
-          <MultiplayerGamesArena
-            currentUser={currentUser}
-            playerProfile={playerProfile}
-            initialGame={initialGame}
-            onRequireLogin={() => {
-              setAuthNoticeSource('game');
-              setShowAuthNotice(true);
-            }}
-            onProfileUpdated={setPlayerProfile}
-          />
-        )}
+          {activeTab === 'games' && (
+            <MultiplayerGamesArena
+              currentUser={currentUser}
+              playerProfile={playerProfile}
+              initialGame={initialGame}
+              onRequireLogin={() => {
+                setAuthNoticeSource('game');
+                setShowAuthNotice(true);
+              }}
+              onProfileUpdated={setPlayerProfile}
+            />
+          )}
 
-        {activeTab === 'entertainment' && (
-          <EntertainmentServicesTab
-            currentUser={currentUser}
-            playerProfile={playerProfile}
-            onRequireLogin={() => {
-              setAuthNoticeSource('club');
-              setShowAuthNotice(true);
-            }}
-            onProfileUpdated={setPlayerProfile}
-          />
-        )}
+          {activeTab === 'entertainment' && (
+            <EntertainmentServicesTab
+              currentUser={currentUser}
+              playerProfile={playerProfile}
+              onRequireLogin={() => {
+                setAuthNoticeSource('club');
+                setShowAuthNotice(true);
+              }}
+              onProfileUpdated={setPlayerProfile}
+            />
+          )}
 
-        {activeTab === 'growth' && (
-          <PlayerGrowthHub
-            currentUser={currentUser}
-            playerProfile={playerProfile}
-            onRequireLogin={() => {
-              setAuthNoticeSource('club');
-              setShowAuthNotice(true);
-            }}
-            onProfileUpdated={setPlayerProfile}
-          />
-        )}
+          {activeTab === 'growth' && (
+            <PlayerGrowthHub
+              currentUser={currentUser}
+              playerProfile={playerProfile}
+              onRequireLogin={() => {
+                setAuthNoticeSource('club');
+                setShowAuthNotice(true);
+              }}
+              onProfileUpdated={setPlayerProfile}
+            />
+          )}
+        </Suspense>
       </div>
     </div>
   );

@@ -116,7 +116,7 @@ export const CoinShopSection: React.FC<CoinShopSectionProps> = ({
         <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2 shrink-0">
           <Coins className="w-4 h-4 text-amber-500" />
           <span className="text-xs font-black text-amber-900 tabular-nums">
-            {currentUser ? `${currentCoins} कॉइन्स` : 'लॉगिन पर 500 🪙'}
+            {currentUser ? `${currentCoins} कॉइन्स` : '0 🪙 · डेली क्लेम करें'}
           </span>
         </div>
       </div>

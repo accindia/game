@@ -752,7 +752,7 @@ export const FirestoreService = {
       const membersQuery = query(collection(db, MEMBERS_COL), limit(500));
       let snap;
       try {
-        snap = await withTimeout(getDocsFromServer(membersQuery), 8000, 'getMembers server');
+        snap = await withTimeout(getDocsFromServer(membersQuery), 3500, 'getMembers server');
       } catch {
         snap = await getDocs(membersQuery);
       }

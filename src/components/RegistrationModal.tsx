@@ -671,7 +671,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
     try {
       let existingMembers = StorageService.getMembers();
       try {
-        const cloudMembers = await FirestoreService.getMembers();
+        const cloudMembers = await Promise.race([
+          FirestoreService.getMembers(),
+          new Promise<Member[]>((resolve) => setTimeout(() => resolve([]), 2000)),
+        ]);
         if (cloudMembers.length > 0) {
           existingMembers = StorageService.mergeMembersWithCloud(cloudMembers, true);
         }
@@ -786,11 +789,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       };
 
       const saveRes = await StorageService.addMemberWithCloudStatus(newGamingMember);
-      try {
-        await ClubService.getOrCreatePlayerProfile(saveRes.member);
-      } catch (clubErr) {
+      ClubService.cacheProfile(ClubService.buildDefaultProfile(saveRes.member));
+      ClubService.getOrCreatePlayerProfile(saveRes.member).catch((clubErr) => {
         console.warn('Free Gaming PlayerProfile init warning:', clubErr);
-      }
+      });
       StorageService.setCurrentUser(saveRes.member, true);
       setCloudSyncStatus(saveRes.cloudSaved ? 'synced' : 'queued');
       setCloudSyncError(saveRes.cloudError || '');
@@ -906,7 +908,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 {createdMember.plan === 'GAMING' ? 'क्लब & गेम्स एक्सेस' : 'Real App Link स्थिति'}
               </span>
               <span className={`font-bold ${createdMember.plan === 'GAMING' ? 'text-violet-700' : 'text-amber-700'}`}>
-                {createdMember.plan === 'GAMING' ? 'UNLOCKED ✓ (LVL 1 · 500 Coins)' : 'वेरिफिकेशन के बाद'}
+                {createdMember.plan === 'GAMING' ? 'UNLOCKED ✓ (LVL 1 · 0 Coins)' : 'वेरिफिकेशन के बाद'}
               </span>
             </div>
             {createdMember.payoutDetails && (
@@ -1046,7 +1048,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
             {regMode === 'free_gaming'
-              ? 'केवल गेमिंग यूज़र के लिए फ्री 🆔 — लाइव वॉइस रूम, 9+ पार्टी गेम्स व 500 कॉइन्स तुरंत पाएं'
+              ? 'केवल गेमिंग यूज़र के लिए फ्री 🆔 — 0 Coins से शुरुआत और रोज़ Weekly Rewards जीतें'
               : 'SWIS (3.30% कमीशन) व TWIS (₹150 रेफरल) ज्वाइन करने के लिए कृपया असली प्लेटफॉर्म accindia.github.io पर जाएं'}
           </p>
         </div>
@@ -1078,7 +1080,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                सिर्फ गेमिंग यूज़र के लिए — लाइव वॉइस रूम, Who&apos;s the Spy, Ludo, Bingo व 500 कॉइन्स!
+                सिर्फ गेमिंग यूज़र के लिए — लाइव वॉइस रूम, Who&apos;s the Spy, Ludo, Bingo व डेली Weekly Rewards!
               </p>
             </div>
           </button>
@@ -1137,7 +1139,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <Radio className="w-3.5 h-3.5 text-violet-600" /> लाइव वॉइस रूम & पार्टी
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-amber-800">
-              <Coins className="w-3.5 h-3.5 text-amber-600" /> 500 कॉइन्स + Level 1 फ्री
+              <Coins className="w-3.5 h-3.5 text-amber-600" /> 0 Coins स्टार्ट + डेली Weekly Rewards
             </span>
           </div>
         )}

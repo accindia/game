@@ -1819,7 +1819,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
             <p className="text-[11px] text-slate-500">लाइव रूम में दोस्तों संग खेलें या AI बॉट से प्रैक्टिस करें</p>
           </div>
           <div className="text-[11px] font-black text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl tabular-nums">
-            🪙 {playerProfile?.coins ?? 500} · 🏆 {playerProfile?.wins ?? 0} जीत
+            🪙 {playerProfile?.coins ?? 0} · 🏆 {playerProfile?.wins ?? 0} जीत
           </div>
         </div>
 

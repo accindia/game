@@ -116,7 +116,10 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
     try {
       let existingMembers = StorageService.getMembers();
       try {
-        const cloudMembers = await FirestoreService.getMembers();
+        const cloudMembers = await Promise.race([
+          FirestoreService.getMembers(),
+          new Promise<Member[]>((resolve) => setTimeout(() => resolve([]), 2000)),
+        ]);
         if (cloudMembers.length > 0) {
           existingMembers = StorageService.mergeMembersWithCloud(cloudMembers, true);
         }
@@ -243,7 +246,8 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
       const sessionId = StorageService.createSessionForUser(savedMember);
       savedMember.activeSessionId = sessionId;
       StorageService.setCurrentUser(savedMember, true);
-      await ClubService.getOrCreatePlayerProfile(savedMember).catch(() => {});
+      ClubService.cacheProfile(ClubService.buildDefaultProfile(savedMember));
+      ClubService.getOrCreatePlayerProfile(savedMember).catch(() => {});
 
       try {
         confetti({ particleCount: 75, spread: 65, origin: { y: 0.6 } });
@@ -322,7 +326,7 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
       member.activeSessionId = sessionId;
       StorageService.setCurrentUser(member);
       StorageService.syncUnsyncedLocalMembersToCloud().catch(() => {});
-      await ClubService.getOrCreatePlayerProfile(member).catch(() => {});
+      ClubService.getOrCreatePlayerProfile(member).catch(() => {});
 
       onAuthSuccess(member);
     } catch (err) {
@@ -432,9 +436,9 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
               <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 flex items-center gap-2.5">
                 <AccLogo size="sm" className="shrink-0" />
                 <div className="text-[11px] leading-snug text-emerald-950">
-                  <strong className="block font-black">🎮 100% फ्री गेमिंग पास (+500 कॉइन्स बोनस)</strong>
+                  <strong className="block font-black">🎮 100% फ्री गेमिंग पास (0 Coins स्टार्ट + डेली रिवॉर्ड्स)</strong>
                   <span className="text-emerald-800">
-                    यह रजिस्ट्रेशन सिर्फ गेमिंग यूज़र के लिए है — कोई फीस नहीं!
+                    रजिस्ट्रेशन पर 0 Coins मिलेंगे — रोज़ Weekly Rewards Claim कर कॉइन्स कमाएं!
                   </span>
                 </div>
               </div>

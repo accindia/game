@@ -624,6 +624,7 @@ export interface UserUiPreferences {
   accentTheme?: string;
   activePartyRoomId?: string;
   compactView?: boolean;
+  lastWeeklyPopupDate?: string;
   updatedAt?: string;
 }
 

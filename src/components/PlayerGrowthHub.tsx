@@ -103,7 +103,7 @@ export const PlayerGrowthHub: React.FC<PlayerGrowthHubProps> = ({
             }`}
           >
             {claimedToday ? <CheckCircle2 className="w-4 h-4" /> : <CalendarCheck className="w-4 h-4" />}
-            <span>{claimedToday ? 'आज का डेली बोनस प्राप्त हो चुका' : 'डेली चेक-इन (+40 XP · +50 🪙)'}</span>
+            <span>{claimedToday ? 'आज का डेली बोनस प्राप्त हो चुका' : 'डेली रिवॉर्ड Claim करें (+15🪙)'}</span>
           </button>
         </div>
 
@@ -129,7 +129,7 @@ export const PlayerGrowthHub: React.FC<PlayerGrowthHubProps> = ({
             <p className="text-[11px] text-blue-200">क्लब कॉइन्स</p>
             <p className="text-lg font-black text-amber-300 tabular-nums mt-0.5 flex items-center gap-1.5">
               <Coins className="w-4 h-4" />
-              {playerProfile?.coins ?? 500}
+              {playerProfile?.coins ?? 0}
             </p>
           </div>
           <div className="p-3 rounded-2xl bg-white/10 border border-white/10">
@@ -142,7 +142,7 @@ export const PlayerGrowthHub: React.FC<PlayerGrowthHubProps> = ({
             <p className="text-[11px] text-blue-200">डेली स्ट्रीक</p>
             <p className="text-lg font-black text-emerald-300 tabular-nums mt-0.5 flex items-center gap-1.5">
               <Flame className="w-4 h-4" />
-              {playerProfile?.streakDays ?? 1} दिन
+              {playerProfile?.streakDays ?? 0} दिन
             </p>
           </div>
           <div className="p-3 rounded-2xl bg-white/10 border border-white/10">

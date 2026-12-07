@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Clock,
-  Calendar,
   Sparkles,
   ShieldCheck,
   Video,
@@ -30,7 +29,6 @@ import {
   Sun,
   Sunset,
   Moon,
-  Lock,
   UserPlus,
   Gamepad2,
   Palette,
@@ -39,11 +37,69 @@ import { ActiveWindow, Member, SiteConfig, PrivateMessage } from '../types';
 import { StorageService, subscribeToSync } from '../services/storage';
 import { FirestoreService } from '../services/firestore';
 import { AccLogo } from '../assets/logo';
-import { WelcomeWindow, detectCurrentGreetingPeriod, GREETING_DETAILS, GreetingPeriod } from './WelcomeWindow';
-import { PrivateChatBox } from './PrivateChatBox';
-import { SampurnPanchangModal } from './SampurnPanchangModal';
+import { detectCurrentGreetingPeriod, GREETING_DETAILS, GreetingPeriod } from './WelcomeWindow';
 import { PWAInstallButton, NotificationControlPill } from './PWAControls';
 import { dispatchBrowserNotification } from '../hooks/useBrowserNotifications';
+
+const WelcomeWindow = lazy(() => import('./WelcomeWindow').then((m) => ({ default: m.WelcomeWindow })));
+const PrivateChatBox = lazy(() => import('./PrivateChatBox').then((m) => ({ default: m.PrivateChatBox })));
+const SampurnPanchangModal = lazy(() => import('./SampurnPanchangModal').then((m) => ({ default: m.SampurnPanchangModal })));
+
+const HeaderClockText: React.FC = React.memo(() => {
+  const [timeStr, setTimeStr] = useState<string>(() =>
+    new Date().toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    })
+  );
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTimeStr(
+        new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        })
+      );
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return <span className="hidden md:inline font-mono-acc text-white tabular-nums">{timeStr}</span>;
+});
+
+const MobileMenuClockStrip: React.FC = React.memo(() => {
+  const [now, setNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const currentTime = now.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+  const currentDate = now.toLocaleDateString('hi-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  return (
+    <div className="bg-slate-50 px-2.5 py-2 rounded-xl border border-gray-200 flex items-center gap-1.5 text-[11px] min-w-0">
+      <Clock className="w-3.5 h-3.5 text-[#2874f0] shrink-0" />
+      <div className="min-w-0 leading-tight">
+        <span className="font-mono-acc font-bold text-slate-800 block truncate tabular-nums">{currentTime}</span>
+        <span className="text-[9.5px] text-slate-500 block truncate">{currentDate}</span>
+      </div>
+    </div>
+  );
+});
 
 interface HeaderProps {
   activeWindow: ActiveWindow;
@@ -66,8 +122,6 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenBgCustomizer,
   onOpenGamingAuth,
 }) => {
-  const [currentTime, setCurrentTime] = useState<string>('');
-  const [currentDate, setCurrentDate] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => StorageService.getSiteConfig());
@@ -145,7 +199,7 @@ export const Header: React.FC<HeaderProps> = ({
       badge: 'खासियत 3',
       tag: '₹0 Free Gaming ID',
       title: '🎮 फ्री गेमिंग रजिस्ट्रेशन',
-      desc: 'सिर्फ गेमिंग यूज़र के लिए फ्री पास + 500 स्टार्टर कॉइन्स',
+      desc: '0 Coins से शुरुआत · रोज़ Weekly Rewards Claim करें',
       color: 'bg-emerald-600',
     },
     {
@@ -175,27 +229,10 @@ export const Header: React.FC<HeaderProps> = ({
       }
     });
 
-    const updateTime = () => {
-      const now = new Date();
-      const timeStr = now.toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: true,
-      });
-      const dateStr = now.toLocaleDateString('hi-IN', {
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      });
-      setCurrentTime(timeStr);
-      setCurrentDate(dateStr);
+    const interval = setInterval(() => {
       setCurrentGreetingPeriod(detectCurrentGreetingPeriod());
-    };
+    }, 60000);
 
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
     return () => {
       clearInterval(interval);
       unsubscribeSync();
@@ -523,7 +560,7 @@ export const Header: React.FC<HeaderProps> = ({
                 title="आज का सम्पूर्ण पंचांग व लाइव समय"
               >
                 <Clock className="w-3 h-3 text-yellow-300 shrink-0" />
-                <span className="hidden md:inline font-mono-acc text-white">{currentTime || '12:00 PM'}</span>
+                <HeaderClockText />
                 <span>🕉️ पंचांग</span>
               </button>
 
@@ -922,13 +959,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Mobile Clock & Admin Control Strip */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="bg-slate-50 px-2.5 py-2 rounded-xl border border-gray-200 flex items-center gap-1.5 text-[11px] min-w-0">
-                <Clock className="w-3.5 h-3.5 text-[#2874f0] shrink-0" />
-                <div className="min-w-0 leading-tight">
-                  <span className="font-mono-acc font-bold text-slate-800 block truncate">{currentTime}</span>
-                  <span className="text-[9.5px] text-slate-500 block truncate">{currentDate}</span>
-                </div>
-              </div>
+              <MobileMenuClockStrip />
 
               <button
                 type="button"
@@ -1030,34 +1061,42 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ========================================================================= */}
       {/* 4.5 SAMPURN DAINIK PANCHANG MODAL (सम्पूर्ण पंचांग व चौघड़िया पॉपअप)      */}
       {/* ========================================================================= */}
-      <SampurnPanchangModal
-        isOpen={showPanchangModal}
-        onClose={() => setShowPanchangModal(false)}
-        onNavigateRegister={() => {
-          setShowPanchangModal(false);
-          if (currentUser) {
-            setActiveWindow('dashboard');
-          } else if (onOpenGamingAuth) {
-            onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन');
-          } else {
-            setActiveWindow('register');
-          }
-        }}
-      />
+      {showPanchangModal && (
+        <Suspense fallback={null}>
+          <SampurnPanchangModal
+            isOpen={showPanchangModal}
+            onClose={() => setShowPanchangModal(false)}
+            onNavigateRegister={() => {
+              setShowPanchangModal(false);
+              if (currentUser) {
+                setActiveWindow('dashboard');
+              } else if (onOpenGamingAuth) {
+                onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन');
+              } else {
+                setActiveWindow('register');
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* ========================================================================= */}
       {/* 5. DUAL-LANGUAGE WELCOME WINDOW (Good Morning/Afternoon/Evening/Night)    */}
       {/* ========================================================================= */}
-      <WelcomeWindow
-        isOpen={showWelcomeModal}
-        onClose={() => setShowWelcomeModal(false)}
-        currentUser={currentUser}
-        onNavigate={(w) => {
-          setShowWelcomeModal(false);
-          setActiveWindow(w);
-        }}
-        siteConfig={siteConfig}
-      />
+      {showWelcomeModal && (
+        <Suspense fallback={null}>
+          <WelcomeWindow
+            isOpen={showWelcomeModal}
+            onClose={() => setShowWelcomeModal(false)}
+            currentUser={currentUser}
+            onNavigate={(w) => {
+              setShowWelcomeModal(false);
+              setActiveWindow(w);
+            }}
+            siteConfig={siteConfig}
+          />
+        </Suspense>
+      )}
 
       {/* ========================================================================= */}
       {/* 6. HEADER NOTIFICATIONS DRAWER / POPUP                                    */}
@@ -1221,13 +1260,21 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             <div className="p-3 sm:p-4 overflow-y-auto flex-1 bg-slate-50">
-              <PrivateChatBox
-                userAccId={currentUser.accId}
-                currentUserRole="user"
-                currentUserName={currentUser.fullName}
-                currentUserAccId={currentUser.accId}
-                currentUser={currentUser}
-              />
+              <Suspense
+                fallback={
+                  <div className="py-12 text-center text-xs font-bold text-slate-500">
+                    चैट बॉक्स लोड हो रहा है...
+                  </div>
+                }
+              >
+                <PrivateChatBox
+                  userAccId={currentUser.accId}
+                  currentUserRole="user"
+                  currentUserName={currentUser.fullName}
+                  currentUserAccId={currentUser.accId}
+                  currentUser={currentUser}
+                />
+              </Suspense>
             </div>
           </div>
         </div>,

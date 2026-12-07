@@ -90,7 +90,7 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "revision": "403a670081796a5533c46ce63356b3cb"
   }, {
     "url": "index.html",
-    "revision": "ebbfe46103b9b1857be1b58bdcaff08c"
+    "revision": "c1df32e6841d74ada316807b8ed81801"
   }, {
     "url": "apple-touch-icon.png",
     "revision": "1655fa5846d6d05c44912c565c3f2eae"
@@ -110,19 +110,133 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/vendor-charts-BkJ7oON-.js",
     "revision": null
   }, {
+    "url": "assets/storage-Dsj3Al4w.js",
+    "revision": null
+  }, {
     "url": "assets/rolldown-runtime-hePW80VL.js",
     "revision": null
   }, {
-    "url": "assets/index-C9oBGcQw.css",
+    "url": "assets/jsx-dev-runtime-Ck0KoBv_.js",
     "revision": null
   }, {
-    "url": "assets/index-BYKvNfUR.js",
+    "url": "assets/index-iUX_x4eA.js",
+    "revision": null
+  }, {
+    "url": "assets/index-enfp57I-.css",
+    "revision": null
+  }, {
+    "url": "assets/idCardGenerator-DAYPeA5N.js",
+    "revision": null
+  }, {
+    "url": "assets/firestore-BEfLasOy.js",
+    "revision": null
+  }, {
+    "url": "assets/festivalPanchangEngine-BuJzTSeU.js",
+    "revision": null
+  }, {
+    "url": "assets/appUrl-Dn9SxjCs.js",
+    "revision": null
+  }, {
+    "url": "assets/appFeedback-LlcQmbuW.js",
+    "revision": null
+  }, {
+    "url": "assets/WeeklyRewardsModal-BRv6s9uv.js",
+    "revision": null
+  }, {
+    "url": "assets/VideoTrainingModal-qoC93UcE.js",
+    "revision": null
+  }, {
+    "url": "assets/UserGuidelines-D1Y3EH36.js",
+    "revision": null
+  }, {
+    "url": "assets/UserDashboard-BNNz2Su4.js",
+    "revision": null
+  }, {
+    "url": "assets/StudentPortalGate-3xL6I3je.js",
+    "revision": null
+  }, {
+    "url": "assets/SponsorRegisterMemberModal-Bn72LnVi.js",
+    "revision": null
+  }, {
+    "url": "assets/SampurnPanchangModal-xAzaDXZg.js",
+    "revision": null
+  }, {
+    "url": "assets/RegistrationModal-DHzI6JC8.js",
+    "revision": null
+  }, {
+    "url": "assets/ReferAndEarnModal-CwccRH2u.js",
+    "revision": null
+  }, {
+    "url": "assets/PromotionBrandingHub-FYWDdDX7.js",
+    "revision": null
+  }, {
+    "url": "assets/PrivateChatBox-BHeEG-bJ.js",
+    "revision": null
+  }, {
+    "url": "assets/PlayerGrowthHub-CVcIUELB.js",
+    "revision": null
+  }, {
+    "url": "assets/PartyRoomView-B31PkL_V.js",
+    "revision": null
+  }, {
+    "url": "assets/PartyClubAndGamesHub-DRKpYdkO.js",
+    "revision": null
+  }, {
+    "url": "assets/OfficialPaymentSystem-DjJCuKhN.js",
+    "revision": null
+  }, {
+    "url": "assets/MultiplayerGamesArena-CMqUDKFa.js",
+    "revision": null
+  }, {
+    "url": "assets/MomentsFeed-Br4ynd7X.js",
+    "revision": null
+  }, {
+    "url": "assets/MandatoryPasswordUpdateModal-CtDVmPuG.js",
+    "revision": null
+  }, {
+    "url": "assets/LoginModal-DfWczR-T.js",
+    "revision": null
+  }, {
+    "url": "assets/LegalPages-Ccq1XnSa.js",
+    "revision": null
+  }, {
+    "url": "assets/ImageCropperModal-cRjqXi4-.js",
+    "revision": null
+  }, {
+    "url": "assets/IdCardAccessGate-Ct32Et-2.js",
+    "revision": null
+  }, {
+    "url": "assets/EntertainmentServicesTab-WNbGwNpf.js",
+    "revision": null
+  }, {
+    "url": "assets/DigitalIdCard-B3I1N9gE.js",
+    "revision": null
+  }, {
+    "url": "assets/DeviceKickoutAlertModal-FZcDq98X.js",
+    "revision": null
+  }, {
+    "url": "assets/CommissionCalculator-B5tcjmJc.js",
+    "revision": null
+  }, {
+    "url": "assets/BackgroundCustomizerModal-F3b_Zp09.js",
+    "revision": null
+  }, {
+    "url": "assets/AvatarWith3DFrame-BI4FDkeB.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminPanel-2gF1Sm8Q.js",
+    "revision": null
+  }, {
+    "url": "assets/AccChatAndHelpHub-CPy7EiT4.js",
     "revision": null
   }, {
     "url": "assets/aistudio/image_f4c4e85f.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_86377fdd.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_4f5b7349.png",
     "revision": null
   }, {
     "url": "assets/aistudio/image_3458d81b.png",

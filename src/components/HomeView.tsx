@@ -403,7 +403,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="flex items-center gap-1.5">
                     <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5 text-[11px] sm:text-xs font-black text-amber-900 tabular-nums">
                       <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>{currentUser ? (playerProfile?.coins ?? 500).toLocaleString('en-IN') : '500'}</span>
+                      <span>{currentUser ? (playerProfile?.coins ?? 0).toLocaleString('en-IN') : '0'}</span>
                     </span>
                     {!currentUser && (
                       <span className="hidden xs:inline-flex items-center gap-0.5 bg-violet-100 text-violet-800 border border-violet-200 px-2 py-0.5 rounded-full text-[10px] font-black">

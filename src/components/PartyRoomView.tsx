@@ -1560,7 +1560,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                     className="px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 via-rose-500 to-amber-500 hover:brightness-110 text-white font-black text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
                   >
                     <Gift className="w-4 h-4" />
-                    <span>गिफ्ट ({playerProfile?.coins ?? 500} 🪙)</span>
+                    <span>गिफ्ट ({playerProfile?.coins ?? 0} 🪙)</span>
                   </button>
                 </div>
 

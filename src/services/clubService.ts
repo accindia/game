@@ -35,6 +35,7 @@ const VOICE_SIGNALS_COL = 'voice_signals';
 const GAME_MATCHES_COL = 'game_matches';
 
 const MEMORY_PROFILE_CACHE = new Map<string, PlayerProfile>();
+const PROFILE_LISTENERS = new Map<string, Set<(profile: PlayerProfile) => void>>();
 
 function sanitizeId(raw: string): string {
   const cleaned = String(raw || 'item').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
@@ -216,14 +217,26 @@ export interface DailyAttendanceReward {
 }
 
 export const DAILY_ATTENDANCE_REWARDS: DailyAttendanceReward[] = [
-  { day: 1, coins: 25, xp: 25, label: 'दिन 1' },
-  { day: 2, coins: 35, xp: 30, label: 'दिन 2' },
-  { day: 3, coins: 45, xp: 40, label: 'दिन 3' },
-  { day: 4, coins: 60, xp: 50, label: 'दिन 4' },
-  { day: 5, coins: 75, xp: 60, label: 'दिन 5' },
-  { day: 6, coins: 90, xp: 75, label: 'दिन 6' },
-  { day: 7, coins: 150, xp: 120, label: 'दिन 7 बोनस', isMilestone: true },
+  { day: 1, coins: 15, xp: 20, label: 'Day 1' },
+  { day: 2, coins: 20, xp: 25, label: 'Day 2' },
+  { day: 3, coins: 25, xp: 30, label: 'Day 3' },
+  { day: 4, coins: 30, xp: 40, label: 'Day 4' },
+  { day: 5, coins: 35, xp: 50, label: 'Day 5' },
+  { day: 6, coins: 40, xp: 60, label: 'Day 6' },
+  { day: 7, coins: 75, xp: 120, label: 'Mystery Gift', isMilestone: true },
 ];
+
+export interface WeeklyRewardsStatus {
+  accId: string;
+  dateKey: string;
+  claimedToday: boolean;
+  shouldShowPopup: boolean;
+  streakDays: number;
+  currentCycleDay: number;
+  completedDays: number;
+  lastClaimDate: string | null;
+  lastMysteryCoins: number | null;
+}
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -253,14 +266,19 @@ async function verifyClubRewardWithServer(payload: {
   xpDelta?: number;
   coinsDelta?: number;
   itemId?: string;
+  dateKey?: string;
 }): Promise<{ approved: boolean; error?: string; verifiedPrice?: number }> {
   if (typeof fetch !== 'function') return { approved: true };
   try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
     const resp = await fetch('/api/club/claim-reward', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
+    clearTimeout(timer);
     const data = (await resp.json().catch(() => ({}))) as {
       approved?: boolean;
       error?: string;
@@ -286,9 +304,9 @@ export const ClubService = {
       fullName: (member.fullName || 'Member').slice(0, 120),
       avatarUrl: member.avatarUrl || '',
       avatarFrame: member.avatarFrame || 'acc_medallion',
-      xp: 60,
+      xp: 0,
       level: 1,
-      coins: 500,
+      coins: 0,
       wins: 0,
       gamesPlayed: 0,
       giftsSent: 0,
@@ -309,41 +327,71 @@ export const ClubService = {
   },
 
   cacheProfile(profile: PlayerProfile): void {
-    MEMORY_PROFILE_CACHE.set(sanitizeId(profile.accId), profile);
+    const key = sanitizeId(profile.accId);
+    MEMORY_PROFILE_CACHE.set(key, profile);
+    const listeners = PROFILE_LISTENERS.get(key);
+    if (listeners) {
+      listeners.forEach((cb) => {
+        try {
+          cb(profile);
+        } catch {
+          // ignore
+        }
+      });
+    }
   },
 
   async getOrCreatePlayerProfile(member: Member): Promise<PlayerProfile> {
     const docId = sanitizeId(member.accId);
     const local = this.getCachedProfile(docId);
     try {
-      const snap = await getDoc(doc(db, PLAYER_PROFILES_COL, docId));
-      if (snap.exists()) {
+      const snap = await Promise.race([
+        getDoc(doc(db, PLAYER_PROFILES_COL, docId)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+      ]);
+      if (snap && snap.exists()) {
         const data = snap.data() as PlayerProfile;
         this.cacheProfile(data);
         return data;
       }
-      const initial = local || this.buildDefaultProfile(member);
+      if (local) return local;
+      const initial = this.buildDefaultProfile(member);
       const clean = JSON.parse(JSON.stringify(initial)) as PlayerProfile;
       if (clean.avatarUrl && clean.avatarUrl.length > 300000) clean.avatarUrl = '';
-      await setDoc(doc(db, PLAYER_PROFILES_COL, docId), clean);
       this.cacheProfile(clean);
+      setDoc(doc(db, PLAYER_PROFILES_COL, docId), clean).catch((err) => {
+        if (isFirestoreQuotaError(err)) markFirestoreWritePaused(err);
+      });
       return clean;
     } catch (err) {
       if (isFirestoreQuotaError(err)) markFirestoreWritePaused(err);
       else if (isFirestorePermissionError(err)) handleFirestoreError(err, OperationType.GET, `${PLAYER_PROFILES_COL}/${docId}`);
-      return local || this.buildDefaultProfile(member);
+      const fallback = local || this.buildDefaultProfile(member);
+      this.cacheProfile(fallback);
+      return fallback;
     }
   },
 
   subscribeToPlayerProfile(accId: string, onUpdate: (profile: PlayerProfile) => void): () => void {
     const docId = sanitizeId(accId);
-    return onSnapshot(
+    let setForUser = PROFILE_LISTENERS.get(docId);
+    if (!setForUser) {
+      setForUser = new Set();
+      PROFILE_LISTENERS.set(docId, setForUser);
+    }
+    setForUser.add(onUpdate);
+
+    const cached = MEMORY_PROFILE_CACHE.get(docId);
+    if (cached) {
+      onUpdate(cached);
+    }
+
+    const unsubSnap = onSnapshot(
       doc(db, PLAYER_PROFILES_COL, docId),
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as PlayerProfile;
           this.cacheProfile(data);
-          onUpdate(data);
         }
       },
       (err) => {
@@ -351,6 +399,11 @@ export const ClubService = {
         else if (isFirestorePermissionError(err)) handleFirestoreError(err, OperationType.GET, `${PLAYER_PROFILES_COL}/${docId}`);
       }
     );
+
+    return () => {
+      setForUser?.delete(onUpdate);
+      unsubSnap();
+    };
   },
 
   async savePlayerProfile(profile: PlayerProfile): Promise<PlayerProfile> {
@@ -430,26 +483,117 @@ export const ClubService = {
     return { profile: saved, leveledUp: saved.level > prevLevel };
   },
 
-  async claimDailyAttendance(member: Member): Promise<{
+  async fetchWeeklyRewardsStatus(accId: string, existingProfile?: PlayerProfile | null): Promise<WeeklyRewardsStatus> {
+    const cleanId = sanitizeId(accId).toUpperCase();
+    const dateKey = getLocalDateKey();
+    const yesterdayKey = getYesterdayLocalDateKey();
+
+    const computeLocalFallback = (): WeeklyRewardsStatus => {
+      const profile = existingProfile || this.getCachedProfile(cleanId);
+      const claimedToday = hasClaimedAttendanceToday(profile);
+      let lastClaimKey = '';
+      if (profile?.lastDailyClaimAt) {
+        const parsed = new Date(profile.lastDailyClaimAt);
+        lastClaimKey = Number.isNaN(parsed.getTime()) ? profile.lastDailyClaimAt.slice(0, 10) : getLocalDateKey(parsed);
+      }
+      const isStreakAlive = Boolean(profile?.lastDailyClaimAt && (lastClaimKey === dateKey || lastClaimKey === yesterdayKey));
+      const streakDays = isStreakAlive ? Math.max(1, profile?.streakDays || 1) : 0;
+      const nextStreak = claimedToday ? Math.max(1, streakDays) : lastClaimKey === yesterdayKey ? Math.max(1, streakDays) + 1 : 1;
+      const currentCycleDay = ((nextStreak - 1) % 7) + 1;
+      const completedDays = claimedToday ? currentCycleDay : (nextStreak - 1) % 7;
+      return {
+        accId: cleanId,
+        dateKey,
+        claimedToday,
+        shouldShowPopup: !claimedToday,
+        streakDays,
+        currentCycleDay,
+        completedDays,
+        lastClaimDate: lastClaimKey || null,
+        lastMysteryCoins: null,
+      };
+    };
+
+    if (typeof fetch !== 'function') {
+      return computeLocalFallback();
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const resp = await fetch(
+        `/api/club/weekly-rewards?accId=${encodeURIComponent(cleanId)}&dateKey=${encodeURIComponent(dateKey)}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = (await resp.json()) as Partial<WeeklyRewardsStatus> & { ok?: boolean };
+        if (data.ok) {
+          const localFallback = computeLocalFallback();
+          const claimedToday = Boolean(data.claimedToday || localFallback.claimedToday);
+          return {
+            accId: cleanId,
+            dateKey,
+            claimedToday,
+            shouldShowPopup: !claimedToday && Boolean(data.shouldShowPopup),
+            streakDays: Math.max(Number(data.streakDays || 0), localFallback.streakDays),
+            currentCycleDay: Number(data.currentCycleDay || localFallback.currentCycleDay || 1),
+            completedDays: claimedToday
+              ? Number(data.currentCycleDay || localFallback.currentCycleDay || 1)
+              : Number(data.completedDays ?? localFallback.completedDays ?? 0),
+            lastClaimDate: data.lastClaimDate || localFallback.lastClaimDate,
+            lastMysteryCoins: data.lastMysteryCoins ?? null,
+          };
+        }
+      }
+    } catch {
+      // Fallback smoothly to profile status
+    }
+    return computeLocalFallback();
+  },
+
+  async dismissWeeklyPopupToday(accId: string): Promise<void> {
+    const cleanId = sanitizeId(accId).toUpperCase();
+    const dateKey = getLocalDateKey();
+    if (typeof fetch !== 'function') return;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      await fetch('/api/club/weekly-rewards/dismiss', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accId: cleanId, dateKey }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+    } catch {
+      // ignore offline
+    }
+  },
+
+  async claimWeeklyReward(member: Member): Promise<{
     profile: PlayerProfile;
     alreadyClaimed: boolean;
     reward: DailyAttendanceReward | null;
+    coinsAwarded: number;
+    xpAwarded: number;
+    isMysteryGift: boolean;
     leveledUp: boolean;
+    error?: string;
   }> {
     const current = await this.getOrCreatePlayerProfile(member);
     if (hasClaimedAttendanceToday(current)) {
-      return { profile: current, alreadyClaimed: true, reward: null, leveledUp: false };
+      return {
+        profile: current,
+        alreadyClaimed: true,
+        reward: null,
+        coinsAwarded: 0,
+        xpAwarded: 0,
+        isMysteryGift: false,
+        leveledUp: false,
+      };
     }
 
-    const guard = await verifyClubRewardWithServer({
-      accId: current.accId,
-      action: 'daily_attendance',
-    });
-    if (!guard.approved) {
-      return { profile: current, alreadyClaimed: true, reward: null, leveledUp: false };
-    }
-
-    const prevLevel = current.level;
     const todayKey = getLocalDateKey();
     const yesterdayKey = getYesterdayLocalDateKey();
 
@@ -460,21 +604,87 @@ export const ClubService = {
     }
 
     const continuedStreak = lastClaimKey === yesterdayKey;
-    const nextStreak = continuedStreak ? Math.max(1, current.streakDays || 0) + 1 : 1;
-    const cycleIndex = (nextStreak - 1) % DAILY_ATTENDANCE_REWARDS.length;
-    const reward = DAILY_ATTENDANCE_REWARDS[cycleIndex];
+    let nextStreak = continuedStreak ? Math.max(1, current.streakDays || 0) + 1 : 1;
+    let cycleIndex = (nextStreak - 1) % DAILY_ATTENDANCE_REWARDS.length;
+    const baseReward = DAILY_ATTENDANCE_REWARDS[cycleIndex];
+    let coinsAwarded = baseReward.coins;
+    let xpAwarded = baseReward.xp;
+    let isMysteryGift = Boolean(baseReward.isMilestone);
+    let rewardDay = baseReward.day;
 
+    if (typeof fetch === 'function') {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        const resp = await fetch('/api/club/weekly-rewards/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accId: current.accId, dateKey: todayKey }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const data = (await resp.json().catch(() => ({}))) as {
+          approved?: boolean;
+          alreadyClaimed?: boolean;
+          day?: number;
+          coinsAwarded?: number;
+          xpAwarded?: number;
+          isMysteryGift?: boolean;
+          streakDays?: number;
+          error?: string;
+        };
+        if (resp.status === 409 || data.alreadyClaimed || data.approved === false) {
+          return {
+            profile: current,
+            alreadyClaimed: true,
+            reward: null,
+            coinsAwarded: 0,
+            xpAwarded: 0,
+            isMysteryGift: false,
+            leveledUp: false,
+            error: data.error,
+          };
+        }
+        if (resp.ok && data.approved) {
+          if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
+          if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
+          if (typeof data.day === 'number') {
+            rewardDay = data.day;
+            cycleIndex = Math.max(0, Math.min(DAILY_ATTENDANCE_REWARDS.length - 1, rewardDay - 1));
+          }
+          if (typeof data.streakDays === 'number' && data.streakDays > 0) {
+            nextStreak = data.streakDays;
+          }
+          isMysteryGift = Boolean(data.isMysteryGift);
+        }
+      } catch {
+        // Offline / fallback uses computed reward
+        if (isMysteryGift) {
+          const pool = [60, 75, 90, 100, 125, 150];
+          coinsAwarded = pool[Math.floor(Math.random() * pool.length)];
+        }
+      }
+    }
+
+    const prevLevel = current.level;
     const history = Array.from(new Set([...(current.attendanceHistory || []), todayKey])).slice(-45);
     const nextBadges = [...(current.badges || ['welcome_star'])];
     if (nextStreak >= 3 && !nextBadges.includes('streak_hero')) {
       nextBadges.push('streak_hero');
     }
 
+    const resolvedReward: DailyAttendanceReward = {
+      ...DAILY_ATTENDANCE_REWARDS[cycleIndex],
+      day: rewardDay,
+      coins: coinsAwarded,
+      xp: xpAwarded,
+    };
+
     const saved = await this.savePlayerProfile({
       ...current,
       fullName: member.fullName || current.fullName,
-      xp: current.xp + reward.xp,
-      coins: current.coins + reward.coins,
+      xp: current.xp + xpAwarded,
+      coins: current.coins + coinsAwarded,
       streakDays: nextStreak,
       lastDailyClaimAt: new Date().toISOString(),
       attendanceHistory: history,
@@ -484,8 +694,26 @@ export const ClubService = {
     return {
       profile: saved,
       alreadyClaimed: false,
-      reward,
+      reward: resolvedReward,
+      coinsAwarded,
+      xpAwarded,
+      isMysteryGift,
       leveledUp: saved.level > prevLevel,
+    };
+  },
+
+  async claimDailyAttendance(member: Member): Promise<{
+    profile: PlayerProfile;
+    alreadyClaimed: boolean;
+    reward: DailyAttendanceReward | null;
+    leveledUp: boolean;
+  }> {
+    const res = await this.claimWeeklyReward(member);
+    return {
+      profile: res.profile,
+      alreadyClaimed: res.alreadyClaimed,
+      reward: res.reward,
+      leveledUp: res.leveledUp,
     };
   },
 
@@ -594,19 +822,19 @@ export const ClubService = {
           updatedAt: new Date().toISOString(),
         });
       } else {
-        const info = computeLevelInfo(60 + xpBonus);
+        const info = computeLevelInfo(xpBonus);
         const fresh: PlayerProfile = {
           accId: docId,
           fullName: (targetName || 'Member').slice(0, 120),
-          xp: 60 + xpBonus,
+          xp: xpBonus,
           level: info.level,
-          coins: 500 + coinBonus,
+          coins: coinBonus,
           wins: 0,
           gamesPlayed: 0,
           giftsSent: 0,
           giftsReceived: 1,
           voiceMinutes: 0,
-          streakDays: 1,
+          streakDays: 0,
           rankTitle: info.rankTitle,
           badges: ['welcome_star'],
           updatedAt: new Date().toISOString(),

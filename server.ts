@@ -27,9 +27,72 @@ interface ServerPersistedState {
     {
       lastAttendanceDate?: string;
       lastSpinDate?: string;
+      lastPopupShownDate?: string;
+      streakDays?: number;
+      lastMysteryCoins?: number;
       hourlyGameWins?: number[];
     }
   >;
+}
+
+const WEEKLY_REWARD_SCHEDULE = [
+  { day: 1, coins: 15, xp: 20, label: 'Day 1', isMysteryGift: false },
+  { day: 2, coins: 20, xp: 25, label: 'Day 2', isMysteryGift: false },
+  { day: 3, coins: 25, xp: 30, label: 'Day 3', isMysteryGift: false },
+  { day: 4, coins: 30, xp: 40, label: 'Day 4', isMysteryGift: false },
+  { day: 5, coins: 35, xp: 50, label: 'Day 5', isMysteryGift: false },
+  { day: 6, coins: 40, xp: 60, label: 'Day 6', isMysteryGift: false },
+  { day: 7, coins: 75, xp: 120, label: 'Day 7', isMysteryGift: true },
+] as const;
+
+const MYSTERY_GIFT_COIN_POOL = [60, 75, 90, 100, 125, 150];
+
+function resolveDateKey(raw?: unknown): string {
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getPreviousDateKey(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() - 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+function computeWeeklyStatus(
+  userLedger: ServerPersistedState['rewardLedger'][string] | undefined,
+  dateKey: string
+) {
+  const ledger = userLedger || {};
+  const yesterdayKey = getPreviousDateKey(dateKey);
+  const claimedToday = ledger.lastAttendanceDate === dateKey;
+  const isStreakAlive =
+    ledger.lastAttendanceDate === dateKey || ledger.lastAttendanceDate === yesterdayKey;
+  const savedStreak = isStreakAlive ? Math.max(1, Number(ledger.streakDays || 1)) : 0;
+  const nextStreak = claimedToday
+    ? Math.max(1, savedStreak)
+    : ledger.lastAttendanceDate === yesterdayKey
+    ? Math.max(1, savedStreak) + 1
+    : 1;
+  const currentCycleDay = ((nextStreak - 1) % 7) + 1;
+  const completedDays = claimedToday ? currentCycleDay : (nextStreak - 1) % 7;
+  const shouldShowPopup = !claimedToday && ledger.lastPopupShownDate !== dateKey;
+
+  return {
+    dateKey,
+    claimedToday,
+    shouldShowPopup,
+    streakDays: claimedToday ? Math.max(1, savedStreak) : savedStreak,
+    nextStreak,
+    currentCycleDay,
+    completedDays,
+    lastClaimDate: ledger.lastAttendanceDate || null,
+    lastPopupShownDate: ledger.lastPopupShownDate || null,
+    lastMysteryCoins: ledger.lastMysteryCoins || null,
+    rewards: WEEKLY_REWARD_SCHEDULE,
+  };
 }
 
 interface OtpChallengeRecord {
@@ -730,8 +793,84 @@ async function startServer() {
   });
 
   // =========================================================================
-  // SERVER-VALIDATED GAME, ATTENDANCE, SPIN & COIN SHOP ANTI-CHEAT GUARD
+  // SERVER-VALIDATED WEEKLY REWARDS, GAME, ATTENDANCE, SPIN & COIN SHOP API
   // =========================================================================
+  app.get('/api/club/weekly-rewards', (req: Request, res: Response) => {
+    const accId = typeof req.query?.accId === 'string' ? req.query.accId.trim().toUpperCase().slice(0, 64) : '';
+    if (!accId || accId.length < 3) {
+      res.status(400).json({ ok: false, error: 'अमान्य ACC ID।' });
+      return;
+    }
+    const dateKey = resolveDateKey(req.query?.dateKey);
+    const state = loadServerState();
+    const status = computeWeeklyStatus(state.rewardLedger[accId], dateKey);
+    res.json({ ok: true, accId, ...status });
+  });
+
+  app.post('/api/club/weekly-rewards/dismiss', (req: Request, res: Response) => {
+    const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().toUpperCase().slice(0, 64) : '';
+    if (!accId || accId.length < 3) {
+      res.status(400).json({ ok: false, error: 'अमान्य ACC ID।' });
+      return;
+    }
+    const dateKey = resolveDateKey(req.body?.dateKey);
+    const state = loadServerState();
+    const userLedger = state.rewardLedger[accId] || {};
+    userLedger.lastPopupShownDate = dateKey;
+    state.rewardLedger[accId] = userLedger;
+    saveServerState(state);
+    res.json({ ok: true, accId, dateKey, shouldShowPopup: false });
+  });
+
+  app.post('/api/club/weekly-rewards/claim', (req: Request, res: Response) => {
+    const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().toUpperCase().slice(0, 64) : '';
+    if (!accId || accId.length < 3) {
+      res.status(400).json({ ok: false, approved: false, error: 'अमान्य ACC ID।' });
+      return;
+    }
+    const dateKey = resolveDateKey(req.body?.dateKey);
+    const state = loadServerState();
+    const userLedger = state.rewardLedger[accId] || {};
+    const status = computeWeeklyStatus(userLedger, dateKey);
+
+    if (status.claimedToday) {
+      res.status(409).json({
+        ok: false,
+        approved: false,
+        alreadyClaimed: true,
+        error: 'आज का Weekly Reward पहले ही Claim हो चुका है। कल फिर आएं!',
+        ...status,
+      });
+      return;
+    }
+
+    const scheduleItem = WEEKLY_REWARD_SCHEDULE[status.currentCycleDay - 1] || WEEKLY_REWARD_SCHEDULE[0];
+    const mysteryCoins = scheduleItem.isMysteryGift
+      ? MYSTERY_GIFT_COIN_POOL[crypto.randomInt(0, MYSTERY_GIFT_COIN_POOL.length)]
+      : scheduleItem.coins;
+
+    userLedger.lastAttendanceDate = dateKey;
+    userLedger.lastPopupShownDate = dateKey;
+    userLedger.streakDays = status.nextStreak;
+    if (scheduleItem.isMysteryGift) {
+      userLedger.lastMysteryCoins = mysteryCoins;
+    }
+    state.rewardLedger[accId] = userLedger;
+    saveServerState(state);
+
+    const updatedStatus = computeWeeklyStatus(userLedger, dateKey);
+    res.json({
+      ok: true,
+      approved: true,
+      alreadyClaimed: false,
+      day: scheduleItem.day,
+      coinsAwarded: mysteryCoins,
+      xpAwarded: scheduleItem.xp,
+      isMysteryGift: scheduleItem.isMysteryGift,
+      ...updatedStatus,
+    });
+  });
+
   app.post('/api/club/claim-reward', (req: Request, res: Response) => {
     const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().toUpperCase().slice(0, 64) : '';
     const action = typeof req.body?.action === 'string' ? req.body.action : '';
@@ -742,17 +881,35 @@ async function startServer() {
 
     const state = loadServerState();
     const userLedger = state.rewardLedger[accId] || {};
-    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayKey = resolveDateKey(req.body?.dateKey);
 
     if (action === 'daily_attendance') {
-      if (userLedger.lastAttendanceDate === todayKey) {
+      const status = computeWeeklyStatus(userLedger, todayKey);
+      if (status.claimedToday) {
         res.status(409).json({ ok: false, approved: false, error: 'आज की उपस्थिति पहले ही दर्ज हो चुकी है।' });
         return;
       }
+      const scheduleItem = WEEKLY_REWARD_SCHEDULE[status.currentCycleDay - 1] || WEEKLY_REWARD_SCHEDULE[0];
+      const mysteryCoins = scheduleItem.isMysteryGift
+        ? MYSTERY_GIFT_COIN_POOL[crypto.randomInt(0, MYSTERY_GIFT_COIN_POOL.length)]
+        : scheduleItem.coins;
       userLedger.lastAttendanceDate = todayKey;
+      userLedger.lastPopupShownDate = todayKey;
+      userLedger.streakDays = status.nextStreak;
+      if (scheduleItem.isMysteryGift) {
+        userLedger.lastMysteryCoins = mysteryCoins;
+      }
       state.rewardLedger[accId] = userLedger;
       saveServerState(state);
-      res.json({ ok: true, approved: true });
+      res.json({
+        ok: true,
+        approved: true,
+        day: scheduleItem.day,
+        coinsAwarded: mysteryCoins,
+        xpAwarded: scheduleItem.xp,
+        isMysteryGift: scheduleItem.isMysteryGift,
+        streakDays: status.nextStreak,
+      });
       return;
     }
 
