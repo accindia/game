@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Member, RechargeTransaction, ServiceType, SiteConfig } from '../types';
 import { StorageService, subscribeToSync } from '../services/storage';
+import { apiUrl, getCachedBackendAvailability, isJsonResponse } from '../utils/apiBase';
 
 interface SwisRechargeDeskProps {
   currentUser: Member;
@@ -58,8 +59,9 @@ export const SwisRechargeDesk: React.FC<SwisRechargeDeskProps> = ({
   const [siteConfig] = useState<SiteConfig>(() => StorageService.getSiteConfig());
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
+    if (getCachedBackendAvailability() === false) return;
+    fetch(apiUrl('/api/health'))
+      .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
       .then((d) => {
         if (d?.integrations?.bbpsConfigured) {
           setBbpsConfigured(true);
@@ -123,28 +125,32 @@ export const SwisRechargeDesk: React.FC<SwisRechargeDeskProps> = ({
     let serverReferenceId: string | undefined;
     let dispatchMode: 'live_bbps' | 'ledger_only' = 'ledger_only';
 
-    try {
-      const resp = await fetch('/api/recharge/dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accId: currentUser.accId,
-          serviceType,
-          operator,
-          accountNumber: cleanAcct,
-          amount: parsedAmount,
-        }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok && data?.configured) {
-        setErrorMsg(data.error || 'BBPS रिचार्ज गेटवे से डिस्पैच विफल रहा। कृपया पुनः प्रयास करें।');
-        setIsDispatching(false);
-        return;
+    if (getCachedBackendAvailability() !== false) {
+      try {
+        const resp = await fetch(apiUrl('/api/recharge/dispatch'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accId: currentUser.accId,
+            serviceType,
+            operator,
+            accountNumber: cleanAcct,
+            amount: parsedAmount,
+          }),
+        });
+        if (resp.status !== 404 && isJsonResponse(resp)) {
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok && data?.configured) {
+            setErrorMsg(data.error || 'BBPS रिचार्ज गेटवे से डिस्पैच विफल रहा। कृपया पुनः प्रयास करें।');
+            setIsDispatching(false);
+            return;
+          }
+          if (data?.referenceId) serverReferenceId = data.referenceId;
+          if (data?.mode === 'live_bbps') dispatchMode = 'live_bbps';
+        }
+      } catch {
+        // Offline / unreachable server gracefully falls back to local ledger record
       }
-      if (data?.referenceId) serverReferenceId = data.referenceId;
-      if (data?.mode === 'live_bbps') dispatchMode = 'live_bbps';
-    } catch {
-      // Offline / unreachable server gracefully falls back to local ledger record
     }
 
     const tx = StorageService.addTransaction({

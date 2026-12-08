@@ -287,11 +287,8 @@ export const Header: React.FC<HeaderProps> = ({
         setHeaderMessages(msgs);
         notifyNewMessages(msgs);
       } else {
-        const allMsgs = StorageService.getPrivateMessages();
-        const broadcastMsgs = allMsgs.filter((m) => m.chatType === 'admin' || m.senderRole === 'admin');
-        setHeaderMessages(broadcastMsgs);
-        setUnreadChatCount(broadcastMsgs.filter((m) => !m.isRead).length);
-        notifyNewMessages(broadcastMsgs);
+        setHeaderMessages([]);
+        setUnreadChatCount(0);
       }
     };
     updateUnread();

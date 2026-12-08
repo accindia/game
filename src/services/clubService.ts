@@ -28,6 +28,7 @@ import {
   PlayerProfile,
   VoiceSignal,
 } from '../types';
+import { apiUrl, getCachedBackendAvailability, isJsonResponse, markBackendUnavailable } from '../utils/apiBase';
 
 const PLAYER_PROFILES_COL = 'player_profiles';
 const PARTY_ROOMS_COL = 'party_rooms';
@@ -269,17 +270,21 @@ async function verifyClubRewardWithServer(payload: {
   itemId?: string;
   dateKey?: string;
 }): Promise<{ approved: boolean; error?: string; verifiedPrice?: number }> {
-  if (typeof fetch !== 'function') return { approved: true };
+  if (typeof fetch !== 'function' || getCachedBackendAvailability() === false) return { approved: true };
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch('/api/club/claim-reward', {
+    const resp = await fetch(apiUrl('/api/club/claim-reward'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
     clearTimeout(timer);
+    if (resp.status === 404 || !isJsonResponse(resp)) {
+      markBackendUnavailable();
+      return { approved: true };
+    }
     const data = (await resp.json().catch(() => ({}))) as {
       approved?: boolean;
       error?: string;
@@ -519,7 +524,7 @@ export const ClubService = {
       };
     };
 
-    if (typeof fetch !== 'function') {
+    if (typeof fetch !== 'function' || getCachedBackendAvailability() === false) {
       return computeLocalFallback();
     }
 
@@ -531,8 +536,12 @@ export const ClubService = {
         dateKey,
         ...(explicitLogin ? { explicitLogin: '1' } : {}),
       });
-      const resp = await fetch(`/api/club/weekly-rewards?${query.toString()}`, { signal: controller.signal });
+      const resp = await fetch(apiUrl(`/api/club/weekly-rewards?${query.toString()}`), { signal: controller.signal });
       clearTimeout(timer);
+      if (resp.status === 404 || !isJsonResponse(resp)) {
+        markBackendUnavailable();
+        return computeLocalFallback();
+      }
       if (resp.ok) {
         const data = (await resp.json()) as Partial<WeeklyRewardsStatus> & { ok?: boolean };
         if (data.ok) {
@@ -562,11 +571,11 @@ export const ClubService = {
   async dismissWeeklyPopupToday(accId: string): Promise<void> {
     const cleanId = sanitizeId(accId).toUpperCase();
     const dateKey = getLocalDateKey();
-    if (typeof fetch !== 'function') return;
+    if (typeof fetch !== 'function' || getCachedBackendAvailability() === false) return;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 2500);
-      await fetch('/api/club/weekly-rewards/dismiss', {
+      await fetch(apiUrl('/api/club/weekly-rewards/dismiss'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accId: cleanId, dateKey }),
@@ -619,50 +628,58 @@ export const ClubService = {
     let isMysteryGift = Boolean(baseReward.isMilestone);
     let rewardDay = baseReward.day;
 
-    if (typeof fetch === 'function') {
+    if (typeof fetch === 'function' && getCachedBackendAvailability() !== false) {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 4000);
-        const resp = await fetch('/api/club/weekly-rewards/claim', {
+        const resp = await fetch(apiUrl('/api/club/weekly-rewards/claim'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ accId: current.accId, dateKey: todayKey }),
           signal: controller.signal,
         });
         clearTimeout(timer);
-        const data = (await resp.json().catch(() => ({}))) as {
-          approved?: boolean;
-          alreadyClaimed?: boolean;
-          day?: number;
-          coinsAwarded?: number;
-          xpAwarded?: number;
-          isMysteryGift?: boolean;
-          streakDays?: number;
-          error?: string;
-        };
-        if (resp.status === 409 || data.alreadyClaimed || data.approved === false) {
-          return {
-            profile: current,
-            alreadyClaimed: true,
-            reward: null,
-            coinsAwarded: 0,
-            xpAwarded: 0,
-            isMysteryGift: false,
-            leveledUp: false,
-            error: data.error,
+        if (resp.status === 404 || !isJsonResponse(resp)) {
+          markBackendUnavailable();
+          if (isMysteryGift) {
+            const pool = [60, 75, 90, 100, 125, 150];
+            coinsAwarded = pool[Math.floor(Math.random() * pool.length)];
+          }
+        } else {
+          const data = (await resp.json().catch(() => ({}))) as {
+            approved?: boolean;
+            alreadyClaimed?: boolean;
+            day?: number;
+            coinsAwarded?: number;
+            xpAwarded?: number;
+            isMysteryGift?: boolean;
+            streakDays?: number;
+            error?: string;
           };
-        }
-        if (resp.ok && data.approved) {
-          if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
-          if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
-          if (typeof data.day === 'number') {
-            rewardDay = data.day;
-            cycleIndex = Math.max(0, Math.min(DAILY_ATTENDANCE_REWARDS.length - 1, rewardDay - 1));
+          if (resp.status === 409 || data.alreadyClaimed || data.approved === false) {
+            return {
+              profile: current,
+              alreadyClaimed: true,
+              reward: null,
+              coinsAwarded: 0,
+              xpAwarded: 0,
+              isMysteryGift: false,
+              leveledUp: false,
+              error: data.error,
+            };
           }
-          if (typeof data.streakDays === 'number' && data.streakDays > 0) {
-            nextStreak = data.streakDays;
+          if (resp.ok && data.approved) {
+            if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
+            if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
+            if (typeof data.day === 'number') {
+              rewardDay = data.day;
+              cycleIndex = Math.max(0, Math.min(DAILY_ATTENDANCE_REWARDS.length - 1, rewardDay - 1));
+            }
+            if (typeof data.streakDays === 'number' && data.streakDays > 0) {
+              nextStreak = data.streakDays;
+            }
+            isMysteryGift = Boolean(data.isMysteryGift);
           }
-          isMysteryGift = Boolean(data.isMysteryGift);
         }
       } catch {
         // Offline / fallback uses computed reward
@@ -671,6 +688,9 @@ export const ClubService = {
           coinsAwarded = pool[Math.floor(Math.random() * pool.length)];
         }
       }
+    } else if (isMysteryGift) {
+      const pool = [60, 75, 90, 100, 125, 150];
+      coinsAwarded = pool[Math.floor(Math.random() * pool.length)];
     }
 
     const prevLevel = current.level;
@@ -779,16 +799,18 @@ export const ClubService = {
       }
     } catch {}
 
-    if (typeof fetch === 'function') {
+    if (typeof fetch === 'function' && getCachedBackendAvailability() !== false) {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3000);
         const resp = await fetch(
-          `/api/voice/daily-activity?accId=${encodeURIComponent(cleanId)}&dateKey=${encodeURIComponent(dateKey)}`,
+          apiUrl(`/api/voice/daily-activity?accId=${encodeURIComponent(cleanId)}&dateKey=${encodeURIComponent(dateKey)}`),
           { signal: controller.signal }
         );
         clearTimeout(timer);
-        if (resp.ok) {
+        if (resp.status === 404 || !isJsonResponse(resp)) {
+          markBackendUnavailable();
+        } else if (resp.ok) {
           const data = (await resp.json()) as Partial<DailyVoiceActivityStatus> & { ok?: boolean };
           if (data.ok) {
             const merged = buildStatus(
@@ -834,18 +856,20 @@ export const ClubService = {
     let nextSeconds = Math.min(86400, localSec + safeDelta);
     let nextClaimed = localClaimed;
 
-    if (typeof fetch === 'function') {
+    if (typeof fetch === 'function' && getCachedBackendAvailability() !== false) {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3000);
-        const resp = await fetch('/api/voice/daily-activity/heartbeat', {
+        const resp = await fetch(apiUrl('/api/voice/daily-activity/heartbeat'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ accId: cleanId, roomId, dateKey, deltaSeconds: safeDelta }),
           signal: controller.signal,
         });
         clearTimeout(timer);
-        if (resp.ok) {
+        if (resp.status === 404 || !isJsonResponse(resp)) {
+          markBackendUnavailable();
+        } else if (resp.ok) {
           const data = (await resp.json()) as Partial<DailyVoiceActivityStatus> & { ok?: boolean };
           if (data.ok) {
             nextSeconds = Math.max(Number(data.voiceSeconds || 0), nextSeconds);
@@ -911,39 +935,53 @@ export const ClubService = {
     let xpAwarded = 60;
     let verifiedStatus = currentStatus;
 
-    if (typeof fetch === 'function') {
+    if (typeof fetch === 'function' && getCachedBackendAvailability() !== false) {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3500);
-        const resp = await fetch('/api/voice/daily-activity/claim', {
+        const resp = await fetch(apiUrl('/api/voice/daily-activity/claim'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ accId: cleanId, dateKey }),
           signal: controller.signal,
         });
         clearTimeout(timer);
-        const data = (await resp.json().catch(() => ({}))) as {
-          approved?: boolean;
-          alreadyClaimed?: boolean;
-          coinsAwarded?: number;
-          xpAwarded?: number;
-          status?: DailyVoiceActivityStatus;
-          error?: string;
-        };
-        if (!resp.ok || data.approved === false) {
-          return {
-            approved: false,
-            alreadyClaimed: Boolean(data.alreadyClaimed),
-            coinsAwarded: 0,
-            xpAwarded: 0,
-            profile: currentProfile,
-            status: data.status || currentStatus,
-            error: data.error || '30 मिनट पूरे होने के बाद ही कॉइन्स Claim कर सकते हैं।',
+        if (resp.status === 404 || !isJsonResponse(resp)) {
+          markBackendUnavailable();
+          if (!currentStatus.goalMet) {
+            return {
+              approved: false,
+              coinsAwarded: 0,
+              xpAwarded: 0,
+              profile: currentProfile,
+              status: currentStatus,
+              error: '30 मिनट पूरे होने के बाद ही कॉइन्स Claim कर सकते हैं।',
+            };
+          }
+        } else {
+          const data = (await resp.json().catch(() => ({}))) as {
+            approved?: boolean;
+            alreadyClaimed?: boolean;
+            coinsAwarded?: number;
+            xpAwarded?: number;
+            status?: DailyVoiceActivityStatus;
+            error?: string;
           };
+          if (!resp.ok || data.approved === false) {
+            return {
+              approved: false,
+              alreadyClaimed: Boolean(data.alreadyClaimed),
+              coinsAwarded: 0,
+              xpAwarded: 0,
+              profile: currentProfile,
+              status: data.status || currentStatus,
+              error: data.error || '30 मिनट पूरे होने के बाद ही कॉइन्स Claim कर सकते हैं।',
+            };
+          }
+          if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
+          if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
+          if (data.status) verifiedStatus = data.status;
         }
-        if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
-        if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
-        if (data.status) verifiedStatus = data.status;
       } catch {
         if (!currentStatus.goalMet) {
           return {

@@ -30,6 +30,7 @@ import {
 import { ClubService } from '../services/clubService';
 import { SoundFX } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
+import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
 import {
   DrawGuessBoard,
   MicGrabBoard,
@@ -121,18 +122,13 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
 
   useEffect(() => {
     let closed = false;
-    fetch('/api/games/matches')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { ok?: boolean; matches?: MultiplayerGameMatch[] } | null) => {
-        if (!closed && d?.ok && Array.isArray(d.matches)) setMatches(d.matches);
-      })
-      .catch(() => {});
-
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
     const connect = () => {
-      if (closed || typeof WebSocket === 'undefined') return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const socket = new WebSocket(`${proto}//${window.location.host}/ws/games`);
+      if (closed) return;
+      const targetWs = wsUrl('/ws/games');
+      if (!targetWs) return;
+      const socket = new WebSocket(targetWs);
       wsRef.current = socket;
       socket.onmessage = (ev) => {
         if (closed) return;
@@ -158,10 +154,20 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
         } catch {}
       };
       socket.onclose = () => {
-        if (!closed) reconnectTimer = setTimeout(connect, 2500);
+        if (!closed) reconnectTimer = setTimeout(connect, 3000);
       };
     };
-    connect();
+
+    probeBackendHealth().then((available) => {
+      if (closed || !available) return;
+      fetch(apiUrl('/api/games/matches'))
+        .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
+        .then((d: { ok?: boolean; matches?: MultiplayerGameMatch[] } | null) => {
+          if (!closed && d?.ok && Array.isArray(d.matches)) setMatches(d.matches);
+        })
+        .catch(() => {});
+      connect();
+    });
 
     return () => {
       closed = true;
@@ -213,7 +219,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       );
       return;
     }
-    await fetch(`/api/games/${encodeURIComponent(roomMatch.id)}/action`, {
+    await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/action`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accId: currentUser.accId, actionType, payload }),
@@ -226,7 +232,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       return;
     }
     if (!roomMatch) return;
-    const res = await fetch(`/api/games/${encodeURIComponent(roomMatch.id)}/join`, {
+    const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/join`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -235,17 +241,17 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
         level: 1,
         avatarUrl: currentUser.avatarUrl || '',
       }),
-    });
-    if (res.ok) SoundFX.tap();
+    }).catch(() => null);
+    if (res?.ok && isJsonResponse(res)) SoundFX.tap();
   };
 
   const addBotToRoomMatch = async () => {
     if (!currentUser || !roomMatch) return;
-    await fetch(`/api/games/${encodeURIComponent(roomMatch.id)}/bot`, {
+    await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/bot`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accId: currentUser.accId }),
-    });
+    }).catch(() => {});
     SoundFX.tap();
   };
 
@@ -256,11 +262,11 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       delete next[roomMatch.id];
       return next;
     });
-    await fetch(`/api/games/${encodeURIComponent(roomMatch.id)}/rematch`, {
+    await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/rematch`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accId: currentUser.accId }),
-    });
+    }).catch(() => {});
     SoundFX.tap();
   };
 

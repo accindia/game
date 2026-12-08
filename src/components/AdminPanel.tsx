@@ -81,8 +81,16 @@ import {
   Wifi,
   Video,
 } from 'lucide-react';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
 import { auth } from '../services/firebase';
+import {
+  apiUrl,
+  isJsonResponse,
+  getApiBaseUrl,
+  setApiBaseUrl,
+  isStaticHostingEnvironment,
+  normalizeApiBaseUrl,
+} from '../utils/apiBase';
 import {
   Member,
   PlanType,
@@ -137,12 +145,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     needsFirstRunSetup: boolean;
     envControlled: boolean;
     googleLoginAllowed: boolean;
+    backendAvailable: boolean | null;
   }>({
     loading: true,
     needsFirstRunSetup: false,
     envControlled: false,
-    googleLoginAllowed: false,
+    googleLoginAllowed: true,
+    backendAvailable: null,
   });
+  const [showServerUrlConfig, setShowServerUrlConfig] = useState(false);
+  const [serverUrlDraft, setServerUrlDraft] = useState(() => getApiBaseUrl());
+  const [serverUrlStatusMsg, setServerUrlStatusMsg] = useState('');
   const [serverIntegrations, setServerIntegrations] = useState<{
     adminAuthConfigured: boolean;
     adminNeedsSetup: boolean;
@@ -270,10 +283,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
   // Announcement Marquee
   const [marqueeInput, setMarqueeInput] = useState(siteConfig.announcementMarquee || '');
 
-  // WebRTC TURN Server & Student Academy 5-Course CMS State
+  // WebRTC TURN Server & Live API Server Settings
   const [webrtcTurnUrlInput, setWebrtcTurnUrlInput] = useState(siteConfig.webrtcTurnUrl || '');
   const [webrtcTurnUsernameInput, setWebrtcTurnUsernameInput] = useState(siteConfig.webrtcTurnUsername || '');
   const [webrtcTurnCredentialInput, setWebrtcTurnCredentialInput] = useState(siteConfig.webrtcTurnCredential || '');
+  const [liveApiBaseUrlInput, setLiveApiBaseUrlInput] = useState(siteConfig.liveApiBaseUrl || '');
   const [academyCoursesDraft, setAcademyCoursesDraft] = useState<CourseLesson[]>(() =>
     Array.isArray(siteConfig.academyCourses) && siteConfig.academyCourses.length > 0
       ? siteConfig.academyCourses
@@ -761,35 +775,58 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
   };
 
   const loadServerCapabilities = async (tokenOverride?: string | null) => {
+    const activeBase = getApiBaseUrl();
+    if (!activeBase && isStaticHostingEnvironment()) {
+      setAdminAuthStatus({
+        loading: false,
+        needsFirstRunSetup: false,
+        envControlled: false,
+        googleLoginAllowed: true,
+        backendAvailable: false,
+      });
+      return;
+    }
+
     try {
       const headers: Record<string, string> = {};
       const activeToken = tokenOverride ?? adminSessionToken;
-      if (activeToken) {
+      if (activeToken && activeToken !== 'FIREBASE_AUTH_VERIFIED') {
         headers.Authorization = `Bearer ${activeToken}`;
       }
       const [statusResp, healthResp] = await Promise.all([
-        fetch('/api/admin/status', { headers }),
-        fetch('/api/health'),
+        fetch(apiUrl('/api/admin/status'), { headers }),
+        fetch(apiUrl('/api/health')),
       ]);
-      if (statusResp.ok) {
+      if (statusResp.ok && isJsonResponse(statusResp)) {
         const st = await statusResp.json();
         setAdminAuthStatus({
           loading: false,
           needsFirstRunSetup: Boolean(st.needsFirstRunSetup),
           envControlled: Boolean(st.envControlled),
-          googleLoginAllowed: Boolean(st.googleLoginAllowed),
+          googleLoginAllowed: st.googleLoginAllowed !== false,
+          backendAvailable: true,
         });
       } else {
-        setAdminAuthStatus((prev) => ({ ...prev, loading: false }));
+        setAdminAuthStatus((prev) => ({
+          ...prev,
+          loading: false,
+          googleLoginAllowed: true,
+          backendAvailable: false,
+        }));
       }
-      if (healthResp.ok) {
+      if (healthResp.ok && isJsonResponse(healthResp)) {
         const hl = await healthResp.json();
         if (hl?.integrations) {
           setServerIntegrations(hl.integrations);
         }
       }
     } catch {
-      setAdminAuthStatus((prev) => ({ ...prev, loading: false }));
+      setAdminAuthStatus((prev) => ({
+        ...prev,
+        loading: false,
+        googleLoginAllowed: true,
+        backendAvailable: false,
+      }));
     }
   };
 
@@ -797,6 +834,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     loadServerCapabilities();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleSaveServerBaseUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setServerUrlStatusMsg('');
+    const raw = serverUrlDraft.trim();
+    if (!raw) {
+      setApiBaseUrl('');
+      setServerUrlStatusMsg('सर्वर URL हटाया गया (लोकल/स्टैटिक मोड)।');
+      await loadServerCapabilities();
+      return;
+    }
+    const normalized = normalizeApiBaseUrl(raw);
+    if (!normalized) {
+      setServerUrlStatusMsg('⚠️ कृपया मान्य https:// सर्वर URL दर्ज करें (उदा. https://your-app.run.app)।');
+      return;
+    }
+    setApiBaseUrl(normalized);
+    setServerUrlDraft(normalized);
+    setAdminAuthStatus((prev) => ({ ...prev, loading: true }));
+    await loadServerCapabilities();
+    setServerUrlStatusMsg('✓ लाइव सर्वर URL सहेजा गया!');
+  };
 
   const handleAdminClaim = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -811,11 +870,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     }
     setIsAdminAuthSubmitting(true);
     try {
-      const resp = await fetch('/api/admin/claim', {
+      const resp = await fetch(apiUrl('/api/admin/claim'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: claimPasswordInput.trim() }),
       });
+      if (resp.status === 404 || !isJsonResponse(resp)) {
+        setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false, needsFirstRunSetup: false }));
+        setAdminPasswordError(
+          'इस होस्टिंग पर पासवर्ड सर्वर सक्रिय नहीं है। कृपया "Google अकाउंट से एडमिन अनलॉक करें" बटन का उपयोग करें।'
+        );
+        return;
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.token) {
         setAdminPasswordError(data.error || 'एडमिन पासवर्ड सेट करने में त्रुटि हुई।');
@@ -839,11 +905,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     setAdminPasswordError('');
     setIsAdminAuthSubmitting(true);
     try {
-      const resp = await fetch('/api/admin/login', {
+      const resp = await fetch(apiUrl('/api/admin/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: adminPasswordInput.trim() }),
       });
+      if (resp.status === 404 || !isJsonResponse(resp)) {
+        setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false, googleLoginAllowed: true }));
+        setAdminPasswordError(
+          `यह वेबसाइट अभी Static Hosting (${window.location.hostname}) पर चल रही है जहाँ पासवर्ड सर्वर सक्रिय नहीं है। कृपया ऊपर "Google अकाउंट से एडमिन अनलॉक करें" पर क्लिक करें या नीचे लाइव सर्वर URL जोड़ें।`
+        );
+        return;
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.token) {
         setAdminPasswordError(data.error || 'अमान्य एडमिन पासवर्ड! पहुँच अस्वीकृत।');
@@ -857,34 +930,78 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
       await loadServerCapabilities(data.token);
       refreshData();
     } catch {
-      setAdminPasswordError('सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।');
+      setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false, googleLoginAllowed: true }));
+      setAdminPasswordError(
+        'लाइव पासवर्ड सर्वर से संपर्क नहीं हो सका। कृपया "Google अकाउंट से एडमिन अनलॉक करें" का उपयोग करें या लाइव सर्वर URL जोड़ें।'
+      );
     } finally {
       setIsAdminAuthSubmitting(false);
     }
   };
+
+  const OWNER_ADMIN_EMAIL = 'igc3483@gmail.com';
 
   const handleAdminGoogleLogin = async () => {
     setAdminPasswordError('');
     setIsAdminAuthSubmitting(true);
     try {
       const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, provider);
+      const signedEmail = (cred.user.email || '').trim().toLowerCase();
       const idToken = await cred.user.getIdToken();
-      const resp = await fetch('/api/admin/google-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.token) {
-        setAdminPasswordError(data.error || 'अधिकृत Google एडमिन खाता सत्यापित नहीं हो सका।');
+
+      // Try live backend verification first if backend exists or not proven static
+      if (adminAuthStatus.backendAvailable !== false) {
+        try {
+          const resp = await fetch(apiUrl('/api/admin/google-login'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken }),
+          });
+          if (resp.status !== 404 && isJsonResponse(resp)) {
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.token) {
+              await signOut(auth).catch(() => {});
+              setAdminPasswordError(data.error || 'अधिकृत Google एडमिन खाता सत्यापित नहीं हो सका।');
+              return;
+            }
+            setAdminSessionToken(data.token);
+            await loadServerCapabilities(data.token);
+            refreshData();
+            return;
+          }
+          setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false }));
+        } catch {
+          setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false }));
+        }
+      }
+
+      // Static Hosting (e.g. GitHub Pages) verified via Firebase Auth Google Sign-In
+      if (!cred.user.emailVerified || signedEmail !== OWNER_ADMIN_EMAIL) {
+        await signOut(auth).catch(() => {});
+        setAdminPasswordError(
+          `अस्वीकृत Google खाता (${signedEmail || 'अज्ञात'})। एडमिन पैनल केवल अधिकृत ओनर ईमेल (${OWNER_ADMIN_EMAIL}) से ही अनलॉक होता है।`
+        );
         return;
       }
-      setAdminSessionToken(data.token);
-      await loadServerCapabilities(data.token);
+
+      setAdminSessionToken('FIREBASE_AUTH_VERIFIED');
       refreshData();
-    } catch {
-      setAdminPasswordError('Google लॉगिन रद्द किया गया या विफल रहा।');
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'accindia.github.io';
+        setAdminPasswordError(
+          `Firebase Auth में डोमेन "${host}" अधिकृत नहीं है। कृपया Firebase Console → Authentication → Settings → Authorized domains में "${host}" जोड़ें।`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAdminPasswordError('ब्राउज़र ने Google पॉपअप ब्लॉक कर दिया है। कृपया इस साइट के लिए Popups अनुमति दें और पुनः प्रयास करें।');
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAdminPasswordError('Google लॉगिन पॉपअप बंद कर दिया गया। कृपया पुनः प्रयास करें।');
+      } else {
+        setAdminPasswordError('Google लॉगिन रद्द किया गया या विफल रहा। कृपया पुनः प्रयास करें।');
+      }
     } finally {
       setIsAdminAuthSubmitting(false);
     }
@@ -894,9 +1011,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     const token = adminSessionToken;
     setAdminSessionToken(null);
     setAdminPasswordInput('');
-    if (token) {
+    await signOut(auth).catch(() => {});
+    if (token && token !== 'FIREBASE_AUTH_VERIFIED') {
       try {
-        await fetch('/api/admin/logout', {
+        await fetch(apiUrl('/api/admin/logout'), {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -917,7 +1035,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     }
 
     try {
-      const resp = await fetch('/api/admin/change-password', {
+      const resp = await fetch(apiUrl('/api/admin/change-password'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -928,6 +1046,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
           newPasscode: newPassInput.trim(),
         }),
       });
+      if (resp.status === 404 || !isJsonResponse(resp)) {
+        setPasswordModalError('Static Hosting पर पासवर्ड बदलना उपलब्ध नहीं है। लाइव बैकएंड सर्वर कनेक्ट करें।');
+        return;
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         setPasswordModalError(data.error || 'पासवर्ड बदलने में त्रुटि हुई।');
@@ -1512,13 +1634,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
 
   const handleSaveTurnSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedApiBase = liveApiBaseUrlInput.trim() ? normalizeApiBaseUrl(liveApiBaseUrlInput.trim()) : '';
+    if (liveApiBaseUrlInput.trim() && !cleanedApiBase) {
+      setActionSuccess('⚠️ कृपया मान्य https:// लाइव सर्वर URL दर्ज करें।');
+      setTimeout(() => setActionSuccess(''), 4000);
+      return;
+    }
     const updated = StorageService.updateSiteConfig({
       webrtcTurnUrl: webrtcTurnUrlInput.trim(),
       webrtcTurnUsername: webrtcTurnUsernameInput.trim(),
       webrtcTurnCredential: webrtcTurnCredentialInput.trim(),
+      liveApiBaseUrl: cleanedApiBase,
     });
+    setApiBaseUrl(cleanedApiBase);
     setSiteConfig(updated);
-    setActionSuccess('🎙️ WebRTC TURN रिले सर्वर सेटिंग्स सफलतापूर्वक सहेजी गईं!');
+    setActionSuccess('🎙️ WebRTC TURN व लाइव सर्वर सेटिंग्स सफलतापूर्वक सहेजी गईं!');
     setTimeout(() => setActionSuccess(''), 3500);
   };
 
@@ -1840,29 +1970,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
 
   // IF ADMIN IS LOCKED: SHOW SERVER-VERIFIED AUTH / FIRST-RUN SETUP SCREEN
   if (!isAdminUnlocked) {
+    const isStaticMode = adminAuthStatus.backendAvailable === false;
     return (
-      <div className="max-w-md mx-auto py-12 px-4 animate-fadeIn">
-        <div className="bg-white border border-gray-200 rounded-xl p-6 sm:p-8 shadow-md text-center space-y-5">
-          <div className="w-14 h-14 rounded-full bg-red-50 text-red-600 mx-auto flex items-center justify-center border border-red-200 shadow-xs">
-            <Lock className="w-7 h-7" />
+      <div className="max-w-md mx-auto py-3 sm:py-6 pb-8 px-4 animate-fadeIn">
+        <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-7 shadow-md text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 mx-auto flex items-center justify-center border border-red-200 shadow-xs">
+            <Lock className="w-6 h-6" />
           </div>
 
           <div>
-            <h2 className="text-xl font-black font-display text-slate-900">
+            <h2 className="text-lg sm:text-xl font-black font-display text-slate-900">
               {adminAuthStatus.needsFirstRunSetup
                 ? 'पहली बार सुरक्षित एडमिन पासवर्ड सेट करें'
                 : 'सुरक्षित एडमिन नियंत्रण कक्ष (Admin Panel)'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              {adminAuthStatus.needsFirstRunSetup
+              {isStaticMode
+                ? 'Static Hosting मोड सक्रिय — अधिकृत ओनर Google अकाउंट से 1-क्लिक अनलॉक करें या लाइव सर्वर URL जोड़ें'
+                : adminAuthStatus.needsFirstRunSetup
                 ? 'सर्वर पर अभी तक कोई एडमिन पासवर्ड सेट नहीं है। पैनल सुरक्षित करने के लिए एक मजबूत पासवर्ड चुनें।'
-                : 'गोपनीयता और डेटा सुरक्षा हेतु सर्वर-सत्यापित एडमिन पासवर्ड दर्ज करें'}
+                : 'गोपनीयता और डेटा सुरक्षा हेतु सर्वर-सत्यापित एडमिन पासवर्ड या अधिकृत Google खाते से लॉगिन करें'}
             </p>
           </div>
 
           {adminPasswordError && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-sm flex items-center gap-2 text-left">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-sm flex items-start gap-2 text-left leading-relaxed">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               <span>{adminPasswordError}</span>
             </div>
           )}
@@ -1919,33 +2052,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
               </button>
             </form>
           ) : (
-            <form onSubmit={handleAdminLogin} className="space-y-4">
-              <div className="text-left">
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  गुप्त एडमिन पासवर्ड (Admin Security Password)
-                </label>
-                <div className="relative">
-                  <Key className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                  <input
-                    type="password"
-                    value={adminPasswordInput}
-                    onChange={(e) => setAdminPasswordInput(e.target.value)}
-                    placeholder="सर्वर एडमिन पासवर्ड दर्ज करें"
-                    className="w-full bg-white border border-gray-300 rounded-sm pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
-                    required
-                    autoFocus
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isAdminAuthSubmitting}
-                className="w-full py-2.5 bg-[#2874f0] hover:bg-[#1258c7] disabled:opacity-60 text-white font-bold text-xs rounded-sm shadow-sm transition cursor-pointer"
-              >
-                {isAdminAuthSubmitting ? 'सत्यापित किया जा रहा है...' : 'एडमिन पैनल अनलॉक करें'}
-              </button>
-
+            <div className="space-y-3">
               {adminAuthStatus.googleLoginAllowed && (
                 <button
                   type="button"
@@ -1953,15 +2060,86 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                   disabled={isAdminAuthSubmitting}
                   className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-xs rounded-sm shadow-sm transition cursor-pointer flex items-center justify-center gap-2"
                 >
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>Google अकाउंट से एडमिन अनलॉक करें</span>
                 </button>
               )}
-            </form>
+
+              {!isStaticMode && (
+                <form onSubmit={handleAdminLogin} className="space-y-3 pt-1">
+                  <div className="text-left">
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      गुप्त एडमिन पासवर्ड (Admin Security Password)
+                    </label>
+                    <div className="relative">
+                      <Key className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                      <input
+                        type="password"
+                        value={adminPasswordInput}
+                        onChange={(e) => setAdminPasswordInput(e.target.value)}
+                        placeholder="सर्वर एडमिन पासवर्ड दर्ज करें"
+                        className="w-full bg-white border border-gray-300 rounded-sm pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
+                        required
+                        autoFocus={!isStaticMode}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isAdminAuthSubmitting}
+                    className="w-full py-2.5 bg-[#2874f0] hover:bg-[#1258c7] disabled:opacity-60 text-white font-bold text-xs rounded-sm shadow-sm transition cursor-pointer"
+                  >
+                    {isAdminAuthSubmitting ? 'सत्यापित किया जा रहा है...' : 'एडमिन पैनल अनलॉक करें'}
+                  </button>
+                </form>
+              )}
+
+              {isStaticMode && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-sm text-[11px] text-amber-900 text-left leading-relaxed">
+                  <strong>💡 सूचना:</strong> Static Hosting पर पासवर्ड फाइल उपलब्ध नहीं होती, इसलिए सुरक्षित <strong>Google अकाउंट अनलॉक</strong> डिफ़ॉल्ट रूप से सक्रिय है। यदि आपका लाइव Node सर्वर चल रहा है तो नीचे सर्वर URL जोड़कर पासवर्ड से भी लॉगिन कर सकते हैं।
+                </div>
+              )}
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowServerUrlConfig((prev) => !prev)}
+                  className="text-[11px] font-bold text-[#2874f0] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span>{showServerUrlConfig ? 'सर्वर URL सेटअप छुपाएं' : 'लाइव बैकएंड सर्वर URL जोड़ें (वैकल्पिक)'}</span>
+                </button>
+
+                {showServerUrlConfig && (
+                  <form onSubmit={handleSaveServerBaseUrl} className="mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-sm space-y-2 text-left">
+                    <label className="block text-[11px] font-bold text-slate-700">
+                      लाइव Backend Server URL (Cloud Run / Render):
+                    </label>
+                    <input
+                      type="url"
+                      value={serverUrlDraft}
+                      onChange={(e) => setServerUrlDraft(e.target.value)}
+                      placeholder="https://your-live-server.run.app"
+                      className="w-full bg-white border border-gray-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-900 font-mono-acc"
+                    />
+                    {serverUrlStatusMsg && (
+                      <p className="text-[11px] font-semibold text-slate-700">{serverUrlStatusMsg}</p>
+                    )}
+                    <button
+                      type="submit"
+                      className="w-full py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] rounded-sm cursor-pointer"
+                    >
+                      सर्वर कनेक्शन सहेजें व जांचें
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
           )}
 
           <div className="text-[11px] text-slate-400 border-t border-gray-100 pt-3">
-            <span>🛡️ सर्वर-सत्यापित क्रिप्टोग्राफ़िक एडमिन सेशन</span>
+            <span>🛡️ सर्वर व Firebase Auth द्वारा सुरक्षित एडमिन सेशन</span>
           </div>
         </div>
       </div>
@@ -5601,6 +5779,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
               value={webrtcTurnCredentialInput}
               onChange={(e) => setWebrtcTurnCredentialInput(e.target.value)}
               placeholder="••••••••••••"
+              className="w-full bg-white border border-gray-300 rounded-sm px-3 py-2 text-xs text-slate-900 font-mono-acc"
+            />
+          </div>
+
+          <div className="md:col-span-3">
+            <label className="block text-xs font-bold text-slate-800 mb-1">
+              लाइव Backend API सर्वर URL (GitHub Pages व मल्टीप्लेयर/OTP सिंक के लिए वैकल्पिक):
+            </label>
+            <input
+              type="url"
+              value={liveApiBaseUrlInput}
+              onChange={(e) => setLiveApiBaseUrlInput(e.target.value)}
+              placeholder="https://your-deployed-server.run.app"
               className="w-full bg-white border border-gray-300 rounded-sm px-3 py-2 text-xs text-slate-900 font-mono-acc"
             />
           </div>

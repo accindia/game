@@ -51,6 +51,7 @@ import { AvatarWith3DFrame } from './AvatarWith3DFrame';
 import { VoiceRoomLiveGameDock } from './VoiceRoomLiveGameDock';
 import { SoundFX, startAmbientMusic, stopAmbientMusic } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
+import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
 import castleNightBg from '../assets/images/weplay_castle_night_1796290467262.jpg';
 import neonHeartBg from '../assets/images/weplay_neon_heart_1796290467631.jpg';
 import skyPalaceBg from '../assets/images/weplay_sky_palace_1796290466855.jpg';
@@ -254,6 +255,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   // Real-time WebSocket connectivity
   const [wsConnected, setWsConnected] = useState(false);
   const [voiceOnlineCount, setVoiceOnlineCount] = useState(1);
+  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
   // Create room form state
@@ -314,6 +316,25 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   const sendWsPayload = (payload: Record<string, unknown>): boolean => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(payload));
+      return true;
+    }
+    if (
+      payload.type === 'voice:signal' &&
+      typeof payload.roomId === 'string' &&
+      typeof payload.fromAccId === 'string' &&
+      typeof payload.toAccId === 'string'
+    ) {
+      const sigType = String(payload.signalType || 'ice') as VoiceSignal['type'];
+      const sig: VoiceSignal = {
+        id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        roomId: payload.roomId,
+        fromAccId: payload.fromAccId,
+        toAccId: payload.toAccId,
+        type: sigType,
+        payload: typeof payload.payload === 'string' ? payload.payload : JSON.stringify(payload.payload || {}),
+        createdAt: new Date().toISOString(),
+      };
+      void ClubService.sendVoiceSignal(sig);
       return true;
     }
     return false;
@@ -437,14 +458,79 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     }
   };
 
+  const handleIncomingVoiceSignal = async (sig: VoiceSignal) => {
+    if (!currentUser) return;
+    const myAccId = currentUser.accId;
+    if (sig.roomId !== activeRoomRef.current?.id || sig.fromAccId === myAccId) return;
+
+    if (sig.type === 'peer-ready') {
+      if (localStreamRef.current || myAccId > sig.fromAccId) {
+        await offerToPeer(sig.fromAccId, sig.roomId, myAccId);
+      }
+      return;
+    }
+
+    const pc = getOrCreatePeerConnection(sig.fromAccId, sig.roomId, myAccId);
+    const polite = myAccId < sig.fromAccId;
+
+    if (sig.type === 'offer') {
+      const offerCollision = makingOfferRef.current.get(sig.fromAccId) || pc.signalingState !== 'stable';
+      if (offerCollision && !polite) {
+        return;
+      }
+      const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
+      if (offerCollision && polite) {
+        await pc.setLocalDescription({ type: 'rollback' });
+      }
+      await pc.setRemoteDescription(new RTCSessionDescription(desc));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      sendWsPayload({
+        type: 'voice:signal',
+        roomId: sig.roomId,
+        fromAccId: myAccId,
+        toAccId: sig.fromAccId,
+        signalType: 'answer',
+        payload: JSON.stringify(pc.localDescription),
+      });
+    } else if (sig.type === 'answer') {
+      const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
+      if (pc.signalingState === 'have-local-offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(desc));
+      }
+    } else if (sig.type === 'ice') {
+      const candidate = JSON.parse(sig.payload) as RTCIceCandidateInit;
+      await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+    }
+  };
+
   useEffect(() => {
     let closed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let pingInterval: ReturnType<typeof setInterval> | null = null;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
+
+    // Always subscribe to Firestore party rooms as real-time cloud baseline (works 100% on GitHub Pages)
+    const unsubFirestoreRooms = ClubService.subscribeToPartyRooms((fsList) => {
+      if (closed) return;
+      setRooms((prev) => {
+        if (prev.length === 0) return fsList;
+        const merged = new Map<string, PartyRoom>();
+        fsList.forEach((r) => merged.set(r.id, r));
+        prev.forEach((r) => {
+          const existing = merged.get(r.id);
+          if (!existing) merged.set(r.id, r);
+          else if ((r.updatedAt || r.createdAt) > (existing.updatedAt || existing.createdAt)) {
+            merged.set(r.id, r);
+          }
+        });
+        return Array.from(merged.values()).filter((r) => r.isActive);
+      });
+    });
 
     const loadRooms = () => {
-      fetch('/api/voice/rooms')
-        .then((res) => (res.ok ? res.json() : null))
+      fetch(apiUrl('/api/voice/rooms'))
+        .then((res) => (res.ok && isJsonResponse(res) ? res.json() : null))
         .then((data: { ok?: boolean; rooms?: PartyRoom[]; onlineCount?: number } | null) => {
           if (!closed && data?.ok && Array.isArray(data.rooms)) {
             setRooms(data.rooms);
@@ -453,13 +539,13 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         })
         .catch(() => {});
     };
-    loadRooms();
 
     const connectWs = () => {
-      if (closed || typeof WebSocket === 'undefined') return;
+      if (closed) return;
+      const targetWs = wsUrl('/ws/voice');
+      if (!targetWs) return;
       try {
-        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = new WebSocket(`${wsProto}//${window.location.host}/ws/voice`);
+        const socket = new WebSocket(targetWs);
         wsRef.current = socket;
 
         socket.onopen = () => {
@@ -519,51 +605,8 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
               } catch {}
             } else if (data.type === 'voice:speaking' && data.accId && data.roomId === activeRoomRef.current?.id) {
               setSpeakingMap((prev) => ({ ...prev, [data.accId!]: Boolean(data.isSpeaking) }));
-            } else if (data.type === 'voice:signal' && data.signal && currentUser) {
-              const sig = data.signal;
-              const myAccId = currentUser.accId;
-              if (sig.roomId !== activeRoomRef.current?.id || sig.fromAccId === myAccId) return;
-
-              if (sig.type === 'peer-ready') {
-                // If we have an active mic OR we have higher ID, initiate WebRTC mesh!
-                if (localStreamRef.current || myAccId > sig.fromAccId) {
-                  void offerToPeer(sig.fromAccId, sig.roomId, myAccId);
-                }
-                return;
-              }
-
-              const pc = getOrCreatePeerConnection(sig.fromAccId, sig.roomId, myAccId);
-              const polite = myAccId < sig.fromAccId;
-
-              if (sig.type === 'offer') {
-                const offerCollision = makingOfferRef.current.get(sig.fromAccId) || pc.signalingState !== 'stable';
-                if (offerCollision && !polite) {
-                  return; // Ignore impolite colliding offer
-                }
-                const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
-                if (offerCollision && polite) {
-                  await pc.setLocalDescription({ type: 'rollback' });
-                }
-                await pc.setRemoteDescription(new RTCSessionDescription(desc));
-                const answer = await pc.createAnswer();
-                await pc.setLocalDescription(answer);
-                sendWsPayload({
-                  type: 'voice:signal',
-                  roomId: sig.roomId,
-                  fromAccId: myAccId,
-                  toAccId: sig.fromAccId,
-                  signalType: 'answer',
-                  payload: JSON.stringify(pc.localDescription),
-                });
-              } else if (sig.type === 'answer') {
-                const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
-                if (pc.signalingState === 'have-local-offer') {
-                  await pc.setRemoteDescription(new RTCSessionDescription(desc));
-                }
-              } else if (sig.type === 'ice') {
-                const candidate = JSON.parse(sig.payload) as RTCIceCandidateInit;
-                await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
-              }
+            } else if (data.type === 'voice:signal' && data.signal) {
+              await handleIncomingVoiceSignal(data.signal);
             }
           } catch {}
         };
@@ -572,7 +615,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
           if (closed) return;
           setWsConnected(false);
           wsRef.current = null;
-          reconnectTimer = setTimeout(connectWs, 2500);
+          reconnectTimer = setTimeout(connectWs, 3000);
         };
 
         socket.onerror = () => {
@@ -583,16 +626,24 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       }
     };
 
-    connectWs();
-    const poll = setInterval(() => {
-      if (wsRef.current?.readyState !== WebSocket.OPEN) {
+    probeBackendHealth().then((available) => {
+      if (closed) return;
+      setBackendAvailable(available);
+      if (available) {
         loadRooms();
+        connectWs();
+        pollInterval = setInterval(() => {
+          if (wsRef.current?.readyState !== WebSocket.OPEN) {
+            loadRooms();
+          }
+        }, 10000);
       }
-    }, 10000);
+    });
 
     return () => {
       closed = true;
-      clearInterval(poll);
+      unsubFirestoreRooms();
+      if (pollInterval) clearInterval(pollInterval);
       if (pingInterval) clearInterval(pingInterval);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
@@ -624,12 +675,25 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       fullName: currentUser.fullName,
       dateKey: todayKey,
     });
-    fetch(`/api/voice/rooms/${encodeURIComponent(activeRoomId)}/messages`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { ok?: boolean; messages?: PartyRoomMessage[] } | null) => {
-        if (d?.ok && Array.isArray(d.messages)) setMessages(d.messages);
-      })
-      .catch(() => {});
+
+    const unsubRoomMsgs = ClubService.subscribeToPartyMessages(activeRoomId, (fsMsgs) => {
+      if (fsMsgs.length > 0 || backendAvailable === false) {
+        setMessages(fsMsgs);
+      }
+    });
+
+    const unsubVoiceSignals = ClubService.subscribeToVoiceSignals(activeRoomId, currentUser.accId, (sig) => {
+      void handleIncomingVoiceSignal(sig);
+    });
+
+    if (backendAvailable !== false) {
+      fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoomId)}/messages`))
+        .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
+        .then((d: { ok?: boolean; messages?: PartyRoomMessage[] } | null) => {
+          if (d?.ok && Array.isArray(d.messages)) setMessages(d.messages);
+        })
+        .catch(() => {});
+    }
 
     const hbTimer = setInterval(() => {
       const now = Date.now();
@@ -646,6 +710,8 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
     return () => {
       clearInterval(hbTimer);
+      unsubRoomMsgs();
+      unsubVoiceSignals();
       const remainingSec = Math.round((Date.now() - lastHeartbeatAtMs) / 1000);
       if (remainingSec >= 2) {
         void ClubService.recordDailyVoiceHeartbeat(
@@ -659,7 +725,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         window.dispatchEvent(new CustomEvent('acc:voice-room-presence', { detail: { active: false, roomId: null } }));
       } catch {}
     };
-  }, [activeRoomId, currentUser?.accId]);
+  }, [activeRoomId, currentUser?.accId, backendAvailable]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -786,16 +852,26 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       setIsSpeakingLocal(false);
       sendWsPayload({ type: 'voice:speaking', roomId: activeRoom.id, accId: currentUser.accId, isSpeaking: false });
 
-      await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accId: currentUser.accId, action: 'mute', isMuted: true }),
-      })
-        .then((r) => r.json())
-        .then((d: { ok?: boolean; room?: PartyRoom }) => {
-          if (d?.ok && d.room) upsertRoom(d.room);
+      if (backendAvailable !== false) {
+        await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accId: currentUser.accId, action: 'mute', isMuted: true }),
         })
-        .catch(() => {});
+          .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
+          .then((d: { ok?: boolean; room?: PartyRoom } | null) => {
+            if (d?.ok && d.room) upsertRoom(d.room);
+          })
+          .catch(() => {});
+      } else {
+        const nextRoom: PartyRoom = {
+          ...activeRoom,
+          seats: activeRoom.seats.map((s) => (s.accId === currentUser.accId ? { ...s, isMuted: true } : s)),
+          updatedAt: new Date().toISOString(),
+        };
+        upsertRoom(nextRoom);
+        void ClubService.savePartyRoom(nextRoom);
+      }
       return;
     }
 
@@ -858,16 +934,26 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         checkLevel();
       } catch {}
 
-      await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accId: currentUser.accId, action: 'mute', isMuted: false }),
-      })
-        .then((r) => r.json())
-        .then((d: { ok?: boolean; room?: PartyRoom }) => {
-          if (d?.ok && d.room) upsertRoom(d.room);
+      if (backendAvailable !== false) {
+        await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accId: currentUser.accId, action: 'mute', isMuted: false }),
         })
-        .catch(() => {});
+          .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
+          .then((d: { ok?: boolean; room?: PartyRoom } | null) => {
+            if (d?.ok && d.room) upsertRoom(d.room);
+          })
+          .catch(() => {});
+      } else {
+        const nextRoom: PartyRoom = {
+          ...activeRoom,
+          seats: activeRoom.seats.map((s) => (s.accId === currentUser.accId ? { ...s, isMuted: false } : s)),
+          updatedAt: new Date().toISOString(),
+        };
+        upsertRoom(nextRoom);
+        void ClubService.savePartyRoom(nextRoom);
+      }
 
       await initiateVoiceMeshWithPeers(activeRoom);
     } catch {
@@ -876,13 +962,97 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     }
   };
 
+  const buildLocalPartyRoom = (
+    category: PartyRoomCategory,
+    title: string,
+    topic: string,
+    wallpaperId: string,
+    themeGradient: string,
+    roomMode: 'stage' | 'heart' | 'celebration' | 'cinema'
+  ): PartyRoom => {
+    const seats: PartySeat[] = Array.from({ length: 8 }, (_, idx) =>
+      idx === 0 && currentUser
+        ? {
+            seatIndex: 0,
+            accId: currentUser.accId,
+            fullName: currentUser.fullName,
+            avatarUrl: currentUser.avatarUrl || null,
+            avatarFrame: currentUser.avatarFrame || 'acc_medallion',
+            level: playerProfile?.level || 1,
+            isMuted: true,
+            isSpeaking: false,
+            joinedAt: new Date().toISOString(),
+          }
+        : { seatIndex: idx, accId: null, fullName: null, isMuted: true }
+    );
+    const now = new Date().toISOString();
+    return {
+      id: `room_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: title || 'ACC पार्टी रूम',
+      topic: topic || 'दोस्ती, गेमिंग, म्यूज़िक और लाइव वॉइस पार्टी',
+      category,
+      hostAccId: currentUser?.accId || 'HOST',
+      hostName: currentUser?.fullName || 'Host',
+      hostAvatar: currentUser?.avatarUrl || '',
+      themeGradient,
+      wallpaperId,
+      roomMode,
+      seats,
+      listeners: [],
+      isActive: true,
+      totalGiftsCoins: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+
   const handleQuickJoinVoiceRoom = async (category: PartyRoomCategory = 'party', preferredTitle = '') => {
     if (!currentUser) {
       onRequireLogin();
       return;
     }
+    const fallbackFirestoreQuickJoin = async () => {
+      const existing = rooms.find((r) => r.isActive && !r.isLocked && r.category === category) || rooms.find((r) => r.isActive && !r.isLocked);
+      if (existing) {
+        const joined: PartyRoom = {
+          ...existing,
+          listeners: existing.listeners.some((l) => l.accId === currentUser.accId)
+            ? existing.listeners
+            : [...existing.listeners, { accId: currentUser.accId, fullName: currentUser.fullName, level: playerProfile?.level || 1, joinedAt: new Date().toISOString() }],
+          updatedAt: new Date().toISOString(),
+        };
+        upsertRoom(joined);
+        void ClubService.savePartyRoom(joined);
+        setActiveRoomId(joined.id);
+        SoundFX.roomJoin();
+        showToast(`🎙️ लाइव रूम "${joined.title}" में जुड़े!`, 'success');
+        return;
+      }
+      const wp = ROOM_WALLPAPERS[0];
+      const fresh = buildLocalPartyRoom(
+        category,
+        preferredTitle || `${currentUser.fullName} का पार्टी रूम`,
+        'दोस्ती, गेमिंग, म्यूज़िक और लाइव वॉइस पार्टी',
+        wp.id,
+        wp.gradient,
+        wp.defaultMode
+      );
+      upsertRoom(fresh);
+      void ClubService.savePartyRoom(fresh);
+      setActiveRoomId(fresh.id);
+      SoundFX.roomJoin();
+      const { profile } = await ClubService.awardXpAndCoins(currentUser, 30, 10, { voiceMinutes: 1 }, 'voice_host');
+      onProfileUpdated(profile);
+      showToast('🎙️ नया लाइव वॉइस रूम तैयार है! (+30 XP)', 'success');
+    };
+
+    if (backendAvailable === false) {
+      await fallbackFirestoreQuickJoin();
+      return;
+    }
+
     try {
-      const res = await fetch('/api/voice/quick-join', {
+      const res = await fetch(apiUrl('/api/voice/quick-join'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -895,6 +1065,11 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
           preferredTitle,
         }),
       });
+      if (res.status === 404 || !isJsonResponse(res)) {
+        setBackendAvailable(false);
+        await fallbackFirestoreQuickJoin();
+        return;
+      }
       const data = (await res.json()) as {
         ok?: boolean;
         room?: PartyRoom;
@@ -918,7 +1093,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         showToast(`🎙️ लाइव रूम "${data.room.title}" में जुड़े!`, 'success');
       }
     } catch {
-      showToast('वॉइस सर्वर से कनेक्ट नहीं हो सका।', 'error');
+      await fallbackFirestoreQuickJoin();
     }
   };
 
@@ -930,9 +1105,34 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     }
     if (!newTitle.trim()) return;
     setCreating(true);
+    const wp = ROOM_WALLPAPERS.find((w) => w.id === newWallpaperId) || ROOM_WALLPAPERS[0];
+
+    const createViaFirestore = async () => {
+      const fresh = buildLocalPartyRoom(
+        newCategory,
+        newTitle.trim(),
+        newTopic.trim() || 'दोस्ती, गेमिंग, म्यूज़िक और लाइव वॉइस पार्टी',
+        wp.id,
+        wp.gradient,
+        newRoomMode
+      );
+      upsertRoom(fresh);
+      await ClubService.savePartyRoom(fresh);
+      const { profile } = await ClubService.awardXpAndCoins(currentUser, 30, 10, { voiceMinutes: 1 }, 'voice_host');
+      onProfileUpdated(profile);
+      setShowCreateModal(false);
+      setNewTitle('');
+      setNewTopic('');
+      setActiveRoomId(fresh.id);
+      SoundFX.roomJoin();
+    };
+
     try {
-      const wp = ROOM_WALLPAPERS.find((w) => w.id === newWallpaperId) || ROOM_WALLPAPERS[0];
-      const res = await fetch('/api/voice/rooms', {
+      if (backendAvailable === false) {
+        await createViaFirestore();
+        return;
+      }
+      const res = await fetch(apiUrl('/api/voice/rooms'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -949,6 +1149,11 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
           roomMode: newRoomMode,
         }),
       });
+      if (res.status === 404 || !isJsonResponse(res)) {
+        setBackendAvailable(false);
+        await createViaFirestore();
+        return;
+      }
       const data = (await res.json()) as {
         ok?: boolean;
         room?: PartyRoom;
@@ -968,6 +1173,8 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       setNewTopic('');
       setActiveRoomId(data.room.id);
       SoundFX.roomJoin();
+    } catch {
+      await createViaFirestore();
     } finally {
       setCreating(false);
     }
@@ -977,8 +1184,21 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     setActiveRoomId(room.id);
     SoundFX.roomJoin();
     if (!currentUser) return;
+    if (backendAvailable === false) {
+      const updated: PartyRoom = {
+        ...room,
+        listeners: room.listeners.some((l) => l.accId === currentUser.accId)
+          ? room.listeners
+          : [...room.listeners, { accId: currentUser.accId, fullName: currentUser.fullName, level: playerProfile?.level || 1, joinedAt: new Date().toISOString() }],
+        updatedAt: new Date().toISOString(),
+      };
+      upsertRoom(updated);
+      void ClubService.savePartyRoom(updated);
+      void initiateVoiceMeshWithPeers(updated);
+      return;
+    }
     try {
-      const res = await fetch(`/api/voice/rooms/${encodeURIComponent(room.id)}/join`, {
+      const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(room.id)}/join`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -987,11 +1207,13 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
           level: playerProfile?.level || 1,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom; messages?: PartyRoomMessage[] };
-      if (res.ok && data.ok && data.room) {
-        upsertRoom(data.room);
-        if (Array.isArray(data.messages)) setMessages(data.messages);
-        void initiateVoiceMeshWithPeers(data.room);
+      if (res.ok && isJsonResponse(res)) {
+        const data = (await res.json()) as { ok?: boolean; room?: PartyRoom; messages?: PartyRoomMessage[] };
+        if (data.ok && data.room) {
+          upsertRoom(data.room);
+          if (Array.isArray(data.messages)) setMessages(data.messages);
+          void initiateVoiceMeshWithPeers(data.room);
+        }
       }
     } catch {}
   };
@@ -1003,13 +1225,31 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     setShowGiftTray(false);
     setHostActionSeat(null);
     if (activeRoom && currentUser) {
-      fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/leave`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accId: currentUser.accId }),
-      }).catch(() => {});
+      if (backendAvailable === false) {
+        const updated: PartyRoom = {
+          ...activeRoom,
+          seats: activeRoom.seats.map((s) =>
+            s.accId === currentUser.accId ? { seatIndex: s.seatIndex, accId: null, fullName: null, isMuted: true } : s
+          ),
+          listeners: activeRoom.listeners.filter((l) => l.accId !== currentUser.accId),
+          updatedAt: new Date().toISOString(),
+        };
+        upsertRoom(updated);
+        void ClubService.savePartyRoom(updated);
+      } else {
+        fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/leave`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accId: currentUser.accId }),
+        }).catch(() => {});
+      }
     }
     setActiveRoomId(null);
+  };
+
+  const applyFirestoreSeatRoom = (nextRoom: PartyRoom) => {
+    upsertRoom(nextRoom);
+    void ClubService.savePartyRoom(nextRoom);
   };
 
   const handleSeatClick = async (seat: PartySeat) => {
@@ -1021,13 +1261,24 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     // Leaving my own seat
     if (seat.accId === currentUser.accId) {
       if (micEnabled) await toggleRealMicrophone();
-      const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+      if (backendAvailable === false) {
+        applyFirestoreSeatRoom({
+          ...activeRoom,
+          seats: activeRoom.seats.map((s) => (s.accId === currentUser.accId ? { seatIndex: s.seatIndex, accId: null, fullName: null, isMuted: true } : s)),
+          updatedAt: new Date().toISOString(),
+        });
+        SoundFX.tap();
+        return;
+      }
+      const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accId: currentUser.accId, action: 'leave' }),
       });
-      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-      if (res.ok && data.ok && data.room) upsertRoom(data.room);
+      if (res.ok && isJsonResponse(res)) {
+        const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+        if (data.ok && data.room) upsertRoom(data.room);
+      }
       SoundFX.tap();
       return;
     }
@@ -1045,7 +1296,19 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
     // Empty seat clicked
     if (activeRoom.isLocked && activeRoom.hostAccId !== currentUser.accId) {
-      const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+      if (backendAvailable === false) {
+        const prevReqs = activeRoom.micRequests || [];
+        applyFirestoreSeatRoom({
+          ...activeRoom,
+          micRequests: prevReqs.some((r) => r.accId === currentUser.accId)
+            ? prevReqs
+            : [...prevReqs, { accId: currentUser.accId, fullName: currentUser.fullName }],
+          updatedAt: new Date().toISOString(),
+        });
+        showToast('✋ होस्ट को माइक रिक्वेस्ट भेज दी गई!', 'info');
+        return;
+      }
+      const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1054,13 +1317,43 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
           action: 'request_mic',
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-      if (res.ok && data.ok && data.room) upsertRoom(data.room);
+      if (res.ok && isJsonResponse(res)) {
+        const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+        if (data.ok && data.room) upsertRoom(data.room);
+      }
       showToast('✋ होस्ट को माइक रिक्वेस्ट भेज दी गई!', 'info');
       return;
     }
 
-    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+    if (backendAvailable === false) {
+      const nextRoom: PartyRoom = {
+        ...activeRoom,
+        seats: activeRoom.seats.map((s) => {
+          if (s.accId === currentUser.accId) return { seatIndex: s.seatIndex, accId: null, fullName: null, isMuted: true };
+          if (s.seatIndex === seat.seatIndex) {
+            return {
+              seatIndex: s.seatIndex,
+              accId: currentUser.accId,
+              fullName: currentUser.fullName,
+              avatarUrl: currentUser.avatarUrl || null,
+              avatarFrame: currentUser.avatarFrame || 'acc_medallion',
+              level: playerProfile?.level || 1,
+              isMuted: !micEnabled,
+              isSpeaking: false,
+              joinedAt: new Date().toISOString(),
+            };
+          }
+          return s;
+        }),
+        updatedAt: new Date().toISOString(),
+      };
+      applyFirestoreSeatRoom(nextRoom);
+      SoundFX.tap();
+      await initiateVoiceMeshWithPeers(nextRoom);
+      return;
+    }
+
+    const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1074,6 +1367,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         isMuted: !micEnabled,
       }),
     });
+    if (!isJsonResponse(res)) {
+      setMicError('लाइव वॉइस सर्वर उपलब्ध नहीं है।');
+      return;
+    }
     const data = (await res.json()) as { ok?: boolean; room?: PartyRoom; error?: string };
     if (!res.ok || !data.ok || !data.room) {
       setMicError(data.error || 'सीट नहीं ली जा सकी।');
@@ -1095,7 +1392,20 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       setHostActionSeat(null);
       return;
     }
-    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+    if (backendAvailable === false) {
+      applyFirestoreSeatRoom({
+        ...activeRoom,
+        seats: activeRoom.seats.map((s) => {
+          if (s.accId !== targetSeat.accId) return s;
+          return action === 'kick' ? { seatIndex: s.seatIndex, accId: null, fullName: null, isMuted: true } : { ...s, isMuted: !targetSeat.isMuted };
+        }),
+        updatedAt: new Date().toISOString(),
+      });
+      setHostActionSeat(null);
+      SoundFX.tap();
+      return;
+    }
+    const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1105,15 +1415,34 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         isMuted: !targetSeat.isMuted,
       }),
     });
-    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+      if (data.ok && data.room) upsertRoom(data.room);
+    }
     setHostActionSeat(null);
     SoundFX.tap();
   };
 
   const handleApproveMicRequest = async (reqUser: { accId: string; fullName: string }) => {
     if (!currentUser || !activeRoom) return;
-    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+    if (backendAvailable === false) {
+      let placed = false;
+      applyFirestoreSeatRoom({
+        ...activeRoom,
+        micRequests: (activeRoom.micRequests || []).filter((r) => r.accId !== reqUser.accId),
+        seats: activeRoom.seats.map((s) => {
+          if (!placed && !s.accId) {
+            placed = true;
+            return { seatIndex: s.seatIndex, accId: reqUser.accId, fullName: reqUser.fullName, isMuted: true, level: 1 };
+          }
+          return s;
+        }),
+        updatedAt: new Date().toISOString(),
+      });
+      SoundFX.tap();
+      return;
+    }
+    const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1123,8 +1452,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         isMuted: true,
       }),
     });
-    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+      if (data.ok && data.room) upsertRoom(data.room);
+    }
     SoundFX.tap();
   };
 
@@ -1151,7 +1482,22 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     ) {
       return;
     }
-    await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/message`, {
+    if (backendAvailable === false) {
+      const msg: PartyRoomMessage = {
+        id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        roomId: activeRoom.id,
+        senderAccId: currentUser.accId,
+        senderName: currentUser.fullName,
+        senderLevel: playerProfile?.level || 1,
+        type: 'chat',
+        text,
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev.slice(-79), msg]);
+      void ClubService.sendPartyMessage(msg);
+      return;
+    }
+    await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/message`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1183,7 +1529,22 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     ) {
       return;
     }
-    await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/message`, {
+    if (backendAvailable === false) {
+      const msg: PartyRoomMessage = {
+        id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        roomId: activeRoom.id,
+        senderAccId: currentUser.accId,
+        senderName: currentUser.fullName,
+        senderLevel: playerProfile?.level || 1,
+        type: 'reaction',
+        text: emoji,
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev.slice(-79), msg]);
+      void ClubService.sendPartyMessage(msg);
+      return;
+    }
+    await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/message`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1234,22 +1595,49 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       );
     }
 
-    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/gift`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        accId: currentUser.accId,
-        fullName: currentUser.fullName,
-        level: profile.level,
+    if (backendAvailable === false) {
+      const updated: PartyRoom = {
+        ...activeRoom,
+        totalGiftsCoins: (activeRoom.totalGiftsCoins || 0) + gift.coins,
+        updatedAt: new Date().toISOString(),
+      };
+      applyFirestoreSeatRoom(updated);
+      const giftMsg: PartyRoomMessage = {
+        id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        roomId: activeRoom.id,
+        senderAccId: currentUser.accId,
+        senderName: currentUser.fullName,
+        senderLevel: profile.level,
+        type: 'gift',
+        text: `${gift.emoji} ${gift.name} → ${targetName}`,
         giftName: gift.name,
         giftEmoji: gift.emoji,
         giftCoins: gift.coins,
         targetAccId,
-        targetName,
-      }),
-    });
-    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev.slice(-79), giftMsg]);
+      void ClubService.sendPartyMessage(giftMsg);
+    } else {
+      const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/gift`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: profile.level,
+          giftName: gift.name,
+          giftEmoji: gift.emoji,
+          giftCoins: gift.coins,
+          targetAccId,
+          targetName,
+        }),
+      });
+      if (res.ok && isJsonResponse(res)) {
+        const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+        if (data.ok && data.room) upsertRoom(data.room);
+      }
+    }
 
     SoundFX.gift();
     try {
@@ -1260,13 +1648,19 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
   const updateRoomSettings = async (patch: Partial<PartyRoom>) => {
     if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
-    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/settings`, {
+    if (backendAvailable === false) {
+      applyFirestoreSeatRoom({ ...activeRoom, ...patch, updatedAt: new Date().toISOString() });
+      return;
+    }
+    const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/settings`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accId: currentUser.accId, patch }),
     });
-    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+      if (data.ok && data.room) upsertRoom(data.room);
+    }
   };
 
   const handleChangeMusicMood = async (mood: 'none' | 'chill' | 'lofi' | 'bollywood' | 'party') => {
@@ -1328,7 +1722,11 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
   const handleLaunchRoomGame = async (gameType: MultiplayerGameType | null, withBot = false) => {
     if (!activeRoom || !currentUser) return;
-    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/game`, {
+    if (backendAvailable === false) {
+      showToast('लाइव इन-रूम गेम डॉक के लिए मल्टीप्लेयर गेम्स टैब का उपयोग करें।', 'info');
+      return;
+    }
+    const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/game`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1340,8 +1738,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         withBot,
       }),
     });
-    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
-    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    if (res.ok && isJsonResponse(res)) {
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+      if (data.ok && data.room) upsertRoom(data.room);
+    }
     SoundFX.tap();
   };
 

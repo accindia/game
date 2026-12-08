@@ -44,6 +44,7 @@ import { OfficialPaymentSystem } from './OfficialPaymentSystem';
 import { ImageCropperModal, CropShape } from './ImageCropperModal';
 import { AccLogo } from '../assets/logo';
 import { hashPassword } from '../utils/passwordCrypto';
+import { apiUrl, getCachedBackendAvailability, isJsonResponse } from '../utils/apiBase';
 
 interface RegistrationModalProps {
   onSuccess: (newMember: Member) => void;
@@ -116,8 +117,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const [razorpayVerifiedPaymentId, setRazorpayVerifiedPaymentId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
+    if (getCachedBackendAvailability() === false) return;
+    fetch(apiUrl('/api/health'))
+      .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
       .then((d) => {
         if (d?.integrations?.razorpayConfigured) {
           setRazorpayConfigured(true);
@@ -404,11 +406,16 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
     try {
       const fee = siteConfig.activationFee || 249;
-      const orderResp = await fetch('/api/payments/create-order', {
+      const orderResp = await fetch(apiUrl('/api/payments/create-order'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: fee, receipt: `acc_${Date.now()}` }),
       });
+      if (orderResp.status === 404 || !isJsonResponse(orderResp)) {
+        setErrorMessage('ऑनलाइन भुगतान गेटवे अभी उपलब्ध नहीं है। कृपया नीचे UPI QR का उपयोग करें।');
+        setIsProcessingRazorpay(false);
+        return;
+      }
       const orderData = await orderResp.json().catch(() => ({}));
       if (!orderResp.ok || !orderData.configured || !orderData.orderId || !orderData.keyId) {
         setErrorMessage(orderData.error || 'ऑनलाइन भुगतान गेटवे अभी उपलब्ध नहीं है। कृपया नीचे UPI QR का उपयोग करें।');
@@ -456,12 +463,12 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
           razorpay_signature?: string;
         }) => {
           try {
-            const verifyResp = await fetch('/api/payments/verify-signature', {
+            const verifyResp = await fetch(apiUrl('/api/payments/verify-signature'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(response),
             });
-            const verifyData = await verifyResp.json().catch(() => ({}));
+            const verifyData = isJsonResponse(verifyResp) ? await verifyResp.json().catch(() => ({})) : {};
             if (verifyResp.ok && verifyData.verified && verifyData.paymentId) {
               setRazorpayVerifiedPaymentId(verifyData.paymentId);
               setUtrNumber(verifyData.paymentId);

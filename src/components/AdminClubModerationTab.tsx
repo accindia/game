@@ -22,6 +22,7 @@ import { MultiplayerGameMatch, PartyRoom, PlayerProfile, SiteConfig } from '../t
 import { ClubService } from '../services/clubService';
 import { StorageService } from '../services/storage';
 import { FirestoreService } from '../services/firestore';
+import { apiUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
 
 interface AdminClubModerationTabProps {
   onActionSuccess: (msg: string) => void;
@@ -63,12 +64,14 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
   }, [wsRooms, fsRooms]);
 
   useEffect(() => {
+    let closed = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
     const fetchLiveWsRooms = async () => {
       try {
-        const resp = await fetch('/api/voice/rooms?all=1');
-        if (resp.ok) {
+        const resp = await fetch(apiUrl('/api/voice/rooms?all=1'));
+        if (resp.ok && isJsonResponse(resp)) {
           const data = await resp.json();
-          if (data?.ok && Array.isArray(data.rooms)) {
+          if (!closed && data?.ok && Array.isArray(data.rooms)) {
             setWsRooms(data.rooms);
           }
         }
@@ -76,13 +79,17 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
         // fallback to Firestore rooms only
       }
     };
-    fetchLiveWsRooms();
-    const timer = setInterval(fetchLiveWsRooms, 5000);
+    probeBackendHealth().then((available) => {
+      if (closed || !available) return;
+      void fetchLiveWsRooms();
+      timer = setInterval(fetchLiveWsRooms, 5000);
+    });
     const unsubRooms = ClubService.subscribeToAllPartyRooms(setFsRooms);
     const unsubMatches = ClubService.subscribeToGameMatches(setMatches);
     const unsubPlayers = ClubService.subscribeToAllPlayerProfiles(setPlayers);
     return () => {
-      clearInterval(timer);
+      closed = true;
+      if (timer) clearInterval(timer);
       unsubRooms();
       unsubMatches();
       unsubPlayers();
@@ -104,17 +111,19 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
   const handleToggleRoomLock = async (room: PartyRoom) => {
     const isWsRoom = room.id.startsWith('room_') && wsRooms.some((r) => r.id === room.id);
     if (isWsRoom) {
-      const resp = await fetch(`/api/voice/rooms/${encodeURIComponent(room.id)}/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminOverride: true, patch: { isLocked: !room.isLocked } }),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data?.room) setWsRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
-        onActionSuccess(`रूम "${room.title}" को ${!room.isLocked ? 'लॉक' : 'अनलॉक'} किया गया।`);
-      }
-      return;
+      try {
+        const resp = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(room.id)}/settings`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adminOverride: true, patch: { isLocked: !room.isLocked } }),
+        });
+        if (resp.ok && isJsonResponse(resp)) {
+          const data = await resp.json();
+          if (data?.room) setWsRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
+          onActionSuccess(`रूम "${room.title}" को ${!room.isLocked ? 'लॉक' : 'अनलॉक'} किया गया।`);
+          return;
+        }
+      } catch {}
     }
     const ok = await ClubService.adminToggleRoomLock(room, !room.isLocked);
     if (ok) {
@@ -125,17 +134,19 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
   const handleToggleRoomActive = async (room: PartyRoom) => {
     const isWsRoom = room.id.startsWith('room_') && wsRooms.some((r) => r.id === room.id);
     if (isWsRoom) {
-      const resp = await fetch(`/api/voice/rooms/${encodeURIComponent(room.id)}/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminOverride: true, patch: { isActive: !room.isActive } }),
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data?.room) setWsRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
-        onActionSuccess(`रूम "${room.title}" ${room.isActive ? 'बंद' : 'पुनः सक्रिय'} किया गया।`);
-      }
-      return;
+      try {
+        const resp = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(room.id)}/settings`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adminOverride: true, patch: { isActive: !room.isActive } }),
+        });
+        if (resp.ok && isJsonResponse(resp)) {
+          const data = await resp.json();
+          if (data?.room) setWsRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
+          onActionSuccess(`रूम "${room.title}" ${room.isActive ? 'बंद' : 'पुनः सक्रिय'} किया गया।`);
+          return;
+        }
+      } catch {}
     }
     const ok = room.isActive
       ? await ClubService.adminClosePartyRoom(room)

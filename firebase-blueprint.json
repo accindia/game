@@ -131,6 +131,7 @@
         "webrtcTurnUrl": { "type": "string", "maxLength": 300 },
         "webrtcTurnUsername": { "type": "string", "maxLength": 160 },
         "webrtcTurnCredential": { "type": "string", "maxLength": 240 },
+        "liveApiBaseUrl": { "type": "string", "maxLength": 300 },
         "academyCourses": { "type": "array" }
       }
     },
@@ -306,7 +307,7 @@
         "roomId": { "type": "string", "maxLength": 128 },
         "fromAccId": { "type": "string", "maxLength": 64 },
         "toAccId": { "type": "string", "maxLength": 64 },
-        "type": { "type": "string", "enum": ["offer", "answer", "ice"] },
+        "type": { "type": "string", "enum": ["offer", "answer", "ice", "peer-ready"] },
         "payload": { "type": "string", "maxLength": 20000 },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
@@ -318,7 +319,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "gameType": { "type": "string", "enum": ["tictactoe", "ludo_sprint", "quiz_battle", "number_clash", "whos_spy", "lucky_bingo"] },
+        "gameType": { "type": "string", "enum": ["tictactoe", "ludo_sprint", "quiz_battle", "number_clash", "whos_spy", "lucky_bingo", "draw_guess", "mic_grab"] },
         "title": { "type": "string", "maxLength": 120 },
         "hostAccId": { "type": "string", "maxLength": 64 },
         "hostName": { "type": "string", "maxLength": 120 },

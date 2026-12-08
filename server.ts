@@ -340,6 +340,36 @@ async function startServer() {
   const httpServer = http.createServer(app);
   const port = parseInt(process.env.PORT || '3000', 10);
 
+  const allowedOrigins = new Set<string>([
+    'https://accindia.github.io',
+    'http://localhost:3000',
+    'https://localhost:3000',
+    'http://127.0.0.1:3000',
+  ]);
+  const envAppUrl = (process.env.APP_URL || '').trim();
+  if (envAppUrl) {
+    try {
+      allowedOrigins.add(new URL(envAppUrl).origin);
+    } catch {
+      // ignore invalid APP_URL
+    }
+  }
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const origin = String(req.headers.origin || '').trim();
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '1mb' }));
 
   // Health checks
@@ -362,7 +392,7 @@ async function startServer() {
         adminAuthConfigured: hasEnvPasscode || hasClaimedPasscode,
         adminNeedsSetup: !hasEnvPasscode && !hasClaimedPasscode,
         adminEnvControlled: hasEnvPasscode,
-        adminGoogleOwnerConfigured: Boolean((process.env.ADMIN_OWNER_EMAIL || '').trim()),
+        adminGoogleOwnerConfigured: Boolean((process.env.ADMIN_OWNER_EMAIL || 'igc3483@gmail.com').trim()),
         razorpayConfigured: Boolean(
           (process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim()
         ),
@@ -390,7 +420,7 @@ async function startServer() {
       authenticated: Boolean(session),
       needsFirstRunSetup: !envPass && !state.adminPasscodeHash,
       envControlled: Boolean(envPass),
-      googleLoginAllowed: Boolean((process.env.ADMIN_OWNER_EMAIL || '').trim()),
+      googleLoginAllowed: Boolean((process.env.ADMIN_OWNER_EMAIL || 'igc3483@gmail.com').trim()),
     });
   });
 
@@ -463,7 +493,7 @@ async function startServer() {
   });
 
   app.post('/api/admin/google-login', async (req: Request, res: Response) => {
-    const allowedOwner = (process.env.ADMIN_OWNER_EMAIL || '').trim().toLowerCase();
+    const allowedOwner = (process.env.ADMIN_OWNER_EMAIL || 'igc3483@gmail.com').trim().toLowerCase();
     if (!allowedOwner) {
       res.status(403).json({
         ok: false,

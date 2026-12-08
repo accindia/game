@@ -22,6 +22,7 @@ import { FirestoreService } from '../services/firestore';
 import { StorageService } from '../services/storage';
 import { openExternalUrl } from '../utils/appFeedback';
 import { hashPassword } from '../utils/passwordCrypto';
+import { apiUrl, getCachedBackendAvailability, isJsonResponse } from '../utils/apiBase';
 
 interface ForgotCredentialsModalProps {
   onClose: () => void;
@@ -86,8 +87,9 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
   const siteConfig = StorageService.getSiteConfig();
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
+    if (getCachedBackendAvailability() === false) return;
+    fetch(apiUrl('/api/health'))
+      .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
       .then((d) => {
         if (d?.integrations?.emailOtpConfigured) {
           setEmailOtpConfigured(true);
@@ -152,7 +154,7 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
     try {
       const targetChannel =
         preferredChannel || (emailOtpConfigured && foundMember.email?.includes('@') ? 'email' : 'whatsapp');
-      const resp = await fetch('/api/otp/send', {
+      const resp = await fetch(apiUrl('/api/otp/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -161,6 +163,12 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
           channel: targetChannel,
         }),
       });
+      if (resp.status === 404 || !isJsonResponse(resp)) {
+        setErrorMsg(
+          'इस Static होस्टिंग पर लाइव OTP सर्वर सक्रिय नहीं है — कृपया "सुरक्षा उत्तर" या "12-अंकों का UPI UTR नंबर" विकल्प चुनकर तुरंत पासवर्ड रीसेट करें।'
+        );
+        return;
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.challengeId) {
         setErrorMsg(data.error || 'OTP भेजने में समस्या आई। कृपया पुनः प्रयास करें।');
@@ -179,7 +187,7 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
         openExternalUrl(`https://api.whatsapp.com/send?phone=91${cleanPhone}&text=${waText}`);
       }
     } catch {
-      setErrorMsg('OTP सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।');
+      setErrorMsg('OTP सर्वर से संपर्क नहीं हो सका। कृपया "सुरक्षा उत्तर" या "UPI UTR नंबर" विकल्प आज़माएँ।');
     } finally {
       setIsSendingOtp(false);
     }
@@ -240,7 +248,7 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
 
       setIsVerifyingOtp(true);
       try {
-        const resp = await fetch('/api/otp/verify', {
+        const resp = await fetch(apiUrl('/api/otp/verify'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -249,6 +257,10 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
             accId: foundMember.accId,
           }),
         });
+        if (resp.status === 404 || !isJsonResponse(resp)) {
+          setErrorMsg('OTP सर्वर उपलब्ध नहीं है। कृपया "सुरक्षा उत्तर" या "UPI UTR नंबर" विकल्प चुनें।');
+          return;
+        }
         const data = await resp.json().catch(() => ({}));
         if (resp.ok && data.verified) {
           isSuccess = true;

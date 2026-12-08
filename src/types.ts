@@ -456,6 +456,8 @@ export interface SiteConfig {
   webrtcTurnUrl?: string;
   webrtcTurnUsername?: string;
   webrtcTurnCredential?: string;
+  // Optional Admin-configured Live Backend API Base URL for static GitHub Pages deployments
+  liveApiBaseUrl?: string;
   // Student Academy 5-Module Editable Course Playlist
   academyCourses?: CourseLesson[];
 }

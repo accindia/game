@@ -31,6 +31,7 @@ import {
 import { ClubService } from '../services/clubService';
 import { SoundFX } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
+import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
 import {
   DrawGuessBoard,
   MicGrabBoard,
@@ -373,6 +374,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   const [selectedSpotlight, setSelectedSpotlight] = useState<MultiplayerGameType | null>(initialGame);
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
   const [liveStrokeEvent, setLiveStrokeEvent] = useState<{
     matchId: string;
     segment: DrawStrokeSegment;
@@ -438,10 +440,17 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
     let closed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let pingInterval: ReturnType<typeof setInterval> | null = null;
+    let fallbackPoll: ReturnType<typeof setInterval> | null = null;
+    let evtSource: EventSource | null = null;
+
+    const unsubFirestore = ClubService.subscribeToGameMatches((fsMatches) => {
+      if (closed) return;
+      setMatches((prev) => (prev.length === 0 ? fsMatches : prev));
+    });
 
     const loadInitialMatches = () => {
-      fetch('/api/games/matches')
-        .then((res) => (res.ok ? res.json() : null))
+      fetch(apiUrl('/api/games/matches'))
+        .then((res) => (res.ok && isJsonResponse(res) ? res.json() : null))
         .then((data: { ok?: boolean; matches?: MultiplayerGameMatch[]; onlineCount?: number } | null) => {
           if (!closed && data?.ok && Array.isArray(data.matches)) {
             setMatches(data.matches);
@@ -451,13 +460,12 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
         .catch(() => {});
     };
 
-    loadInitialMatches();
-
     const connectWebSocket = () => {
-      if (closed || typeof WebSocket === 'undefined') return;
+      if (closed) return;
+      const targetWs = wsUrl('/ws/games');
+      if (!targetWs) return;
       try {
-        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = new WebSocket(`${wsProto}//${window.location.host}/ws/games`);
+        const socket = new WebSocket(targetWs);
         wsRef.current = socket;
 
         socket.onopen = () => {
@@ -501,7 +509,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           if (closed) return;
           setWsConnected(false);
           wsRef.current = null;
-          reconnectTimer = setTimeout(connectWebSocket, 2500);
+          reconnectTimer = setTimeout(connectWebSocket, 3000);
         };
 
         socket.onerror = () => {
@@ -512,32 +520,36 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       }
     };
 
-    connectWebSocket();
-
-    // SSE + light fallback poll if WebSocket is blocked by an intermediary proxy
-    let evtSource: EventSource | null = null;
-    if (typeof EventSource !== 'undefined') {
-      evtSource = new EventSource('/api/games/stream');
-      evtSource.onmessage = (event) => {
-        if (closed) return;
-        try {
-          const parsed = JSON.parse(event.data) as { type?: string; matches?: MultiplayerGameMatch[] };
-          if (parsed?.type === 'matches' && Array.isArray(parsed.matches)) {
-            setMatches(parsed.matches);
-          }
-        } catch {}
-      };
-    }
-
-    const fallbackPoll = setInterval(() => {
-      if (wsRef.current?.readyState !== WebSocket.OPEN) {
+    probeBackendHealth().then((available) => {
+      if (closed) return;
+      setBackendAvailable(available);
+      if (available) {
         loadInitialMatches();
+        connectWebSocket();
+        if (typeof EventSource !== 'undefined') {
+          evtSource = new EventSource(apiUrl('/api/games/stream'));
+          evtSource.onmessage = (event) => {
+            if (closed) return;
+            try {
+              const parsed = JSON.parse(event.data) as { type?: string; matches?: MultiplayerGameMatch[] };
+              if (parsed?.type === 'matches' && Array.isArray(parsed.matches)) {
+                setMatches(parsed.matches);
+              }
+            } catch {}
+          };
+        }
+        fallbackPoll = setInterval(() => {
+          if (wsRef.current?.readyState !== WebSocket.OPEN) {
+            loadInitialMatches();
+          }
+        }, 10000);
       }
-    }, 10000);
+    });
 
     return () => {
       closed = true;
-      clearInterval(fallbackPoll);
+      unsubFirestore();
+      if (fallbackPoll) clearInterval(fallbackPoll);
       if (pingInterval) clearInterval(pingInterval);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
@@ -576,15 +588,33 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
     });
   }, [activeMatch?.status, activeMatch?.id, activeMatch?.winnerAccId]);
 
+  const launchOfflineSoloFallback = (gameId: MultiplayerGameType) => {
+    const soloSupported: MultiplayerGameType[] = ['whos_spy', 'lucky_bingo', 'tictactoe', 'ludo_sprint', 'quiz_battle', 'number_clash'];
+    const resolvedGame = soloSupported.includes(gameId) ? gameId : 'quiz_battle';
+    SoundFX.tap();
+    setActiveMatchId(null);
+    setSoloModeGame(resolvedGame);
+    showToast(
+      resolvedGame === gameId
+        ? '🤖 ऑफ़लाइन/स्टैटिक मोड: Smart AI Solo बोर्ड तैयार है!'
+        : '🤖 इस होस्टिंग पर ऑफ़लाइन क्विज़ / AI मोड शुरू किया गया है!',
+      'info'
+    );
+  };
+
   const handleCreateLiveMatch = async (gameId: MultiplayerGameType) => {
     if (!currentUser) {
       onRequireLogin();
       return;
     }
+    if (backendAvailable === false) {
+      launchOfflineSoloFallback(gameId);
+      return;
+    }
     if (apiBusy) return;
     setApiBusy(true);
     try {
-      const res = await fetch('/api/games/create', {
+      const res = await fetch(apiUrl('/api/games/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -595,6 +625,11 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           avatarUrl: currentUser.avatarUrl || '',
         }),
       });
+      if (res.status === 404 || !isJsonResponse(res)) {
+        setBackendAvailable(false);
+        launchOfflineSoloFallback(gameId);
+        return;
+      }
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
       if (!res.ok || !data.ok || !data.match) {
         showToast(data.error || 'लाइव गेम रूम बनाने में त्रुटि आई।', 'error');
@@ -604,7 +639,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       upsertLocalMatch(data.match);
       setActiveMatchId(data.match.id);
     } catch {
-      showToast('सर्वर से कनेक्ट नहीं हो सका। कृपया पुनः प्रयास करें।', 'error');
+      launchOfflineSoloFallback(gameId);
     } finally {
       setApiBusy(false);
     }
@@ -620,8 +655,12 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       setActiveMatchId(match.id);
       return;
     }
+    if (backendAvailable === false) {
+      launchOfflineSoloFallback(match.gameType);
+      return;
+    }
     try {
-      const res = await fetch(`/api/games/${encodeURIComponent(match.id)}/join`, {
+      const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(match.id)}/join`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -631,6 +670,11 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           avatarUrl: currentUser.avatarUrl || '',
         }),
       });
+      if (res.status === 404 || !isJsonResponse(res)) {
+        setBackendAvailable(false);
+        launchOfflineSoloFallback(match.gameType);
+        return;
+      }
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
       if (!res.ok || !data.ok || !data.match) {
         showToast(data.error || 'मैच जॉइन नहीं हो सका।', 'error');
@@ -645,13 +689,14 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   };
 
   const handleAddBotToLiveMatch = async (matchId: string) => {
-    if (!currentUser) return;
+    if (!currentUser || backendAvailable === false) return;
     try {
-      const res = await fetch(`/api/games/${encodeURIComponent(matchId)}/bot`, {
+      const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/bot`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accId: currentUser.accId }),
       });
+      if (!isJsonResponse(res)) return;
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
       if (!res.ok || !data.ok || !data.match) {
         showToast(data.error || 'AI बॉट नहीं जोड़ा जा सका।', 'warning');
@@ -665,13 +710,14 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   };
 
   const handleStartWaitingMatch = async (matchId: string) => {
-    if (!currentUser) return;
+    if (!currentUser || backendAvailable === false) return;
     try {
-      const res = await fetch(`/api/games/${encodeURIComponent(matchId)}/start`, {
+      const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/start`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accId: currentUser.accId }),
       });
+      if (!isJsonResponse(res)) return;
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
       if (!res.ok || !data.ok || !data.match) {
         showToast(data.error || 'मैच शुरू नहीं हो सका।', 'warning');
@@ -689,10 +735,14 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       onRequireLogin();
       return;
     }
+    if (backendAvailable === false) {
+      launchOfflineSoloFallback(gameId);
+      return;
+    }
     if (apiBusy) return;
     setApiBusy(true);
     try {
-      const res = await fetch('/api/games/quick-match', {
+      const res = await fetch(apiUrl('/api/games/quick-match'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -704,6 +754,11 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           withBot,
         }),
       });
+      if (res.status === 404 || !isJsonResponse(res)) {
+        setBackendAvailable(false);
+        launchOfflineSoloFallback(gameId);
+        return;
+      }
       const data = (await res.json()) as {
         ok?: boolean;
         match?: MultiplayerGameMatch;
@@ -724,20 +779,21 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
         showToast('🤖 Smart AI लाइव बोर्ड तैयार है!', 'success');
       }
     } catch {
-      showToast('नेटवर्क त्रुटि: लाइव सर्वर से संपर्क नहीं हो सका।', 'error');
+      launchOfflineSoloFallback(gameId);
     } finally {
       setApiBusy(false);
     }
   };
 
   const handleRematch = async (matchId: string) => {
-    if (!currentUser) return;
+    if (!currentUser || backendAvailable === false) return;
     try {
-      const res = await fetch(`/api/games/${encodeURIComponent(matchId)}/rematch`, {
+      const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/rematch`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accId: currentUser.accId }),
       });
+      if (!isJsonResponse(res)) return;
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
       if (!res.ok || !data.ok || !data.match) {
         showToast(data.error || 'रीमैच शुरू नहीं हो सका।', 'warning');
@@ -769,8 +825,9 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       );
       return;
     }
+    if (backendAvailable === false) return;
     try {
-      const res = await fetch(`/api/games/${encodeURIComponent(matchId)}/chat`, {
+      const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/chat`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -779,8 +836,10 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           text,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch };
-      if (res.ok && data.ok && data.match) upsertLocalMatch(data.match);
+      if (res.ok && isJsonResponse(res)) {
+        const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch };
+        if (data.ok && data.match) upsertLocalMatch(data.match);
+      }
     } catch {}
   };
 
@@ -802,8 +861,9 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       );
       return true;
     }
+    if (backendAvailable === false) return false;
     try {
-      const res = await fetch(`/api/games/${encodeURIComponent(activeMatch.id)}/action`, {
+      const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(activeMatch.id)}/action`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -812,6 +872,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           payload,
         }),
       });
+      if (!isJsonResponse(res)) return false;
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
       if (!res.ok || !data.ok || !data.match) {
         if (data.error) showToast(data.error, 'warning');
