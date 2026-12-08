@@ -16,9 +16,17 @@ import {
   Briefcase,
   X,
   Lock,
+  Crown,
+  Mic,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
-import { Member, MultiplayerGameType, PlayerProfile } from '../types';
-import { ClubService, computeLevelInfo } from '../services/clubService';
+import confetti from 'canvas-confetti';
+import { DailyVoiceActivityStatus, Member, MultiplayerGameType, PartyRoomCategory, PlayerProfile } from '../types';
+import { ClubService, computeLevelInfo, getLocalDateKey } from '../services/clubService';
+import { AccLogo } from '../assets/logo';
+import { SoundFX } from '../utils/soundFx';
+import { showToast } from '../utils/appFeedback';
 
 const PartyRoomView = lazy(() => import('./PartyRoomView').then((m) => ({ default: m.PartyRoomView })));
 const MultiplayerGamesArena = lazy(() => import('./MultiplayerGamesArena').then((m) => ({ default: m.MultiplayerGamesArena })));
@@ -32,6 +40,7 @@ interface PartyClubAndGamesHubProps {
   embeddedInDashboard?: boolean;
   initialTab?: ClubTab;
   initialGame?: MultiplayerGameType | null;
+  initialVoiceChannel?: { category: PartyRoomCategory; title: string } | null;
   unreadNotifications?: number;
   walletBalance?: number;
   onOpenNotifications?: () => void;
@@ -39,6 +48,7 @@ interface PartyClubAndGamesHubProps {
   onOpenEarningHub?: () => void;
   onOpenDigitalId?: () => void;
   onOpen3DFrames?: () => void;
+  onOpenProfile?: () => void;
 }
 
 type ClubTab = 'party' | 'games' | 'entertainment' | 'growth';
@@ -50,6 +60,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
   embeddedInDashboard = false,
   initialTab = 'party',
   initialGame = null,
+  initialVoiceChannel = null,
   unreadNotifications = 0,
   walletBalance,
   onOpenNotifications,
@@ -57,11 +68,16 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
   onOpenEarningHub,
   onOpenDigitalId,
   onOpen3DFrames,
+  onOpenProfile,
 }) => {
   const [activeTab, setActiveTab] = useState<ClubTab>(initialTab);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile | null>(null);
   const [showAuthNotice, setShowAuthNotice] = useState(false);
   const [authNoticeSource, setAuthNoticeSource] = useState<'game' | 'club'>('club');
+  const [voiceActivity, setVoiceActivity] = useState<DailyVoiceActivityStatus | null>(null);
+  const [inVoiceRoomLive, setInVoiceRoomLive] = useState(false);
+  const [claimingVoiceBonus, setClaimingVoiceBonus] = useState(false);
+  const [createRoomSignal, setCreateRoomSignal] = useState(0);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -70,6 +86,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
   useEffect(() => {
     if (!currentUser) {
       setPlayerProfile(null);
+      setVoiceActivity(null);
       return;
     }
     let active = true;
@@ -79,67 +96,195 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
     const unsub = ClubService.subscribeToPlayerProfile(currentUser.accId, (prof) => {
       if (active) setPlayerProfile(prof);
     });
+    ClubService.fetchDailyVoiceActivity(currentUser.accId).then((status) => {
+      if (active) setVoiceActivity(status);
+    });
+
+    const onVoiceActivityUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<DailyVoiceActivityStatus>).detail;
+      if (!detail || detail.accId.toUpperCase() !== currentUser.accId.toUpperCase()) return;
+      setVoiceActivity((prev) => ({
+        ...detail,
+        voiceSeconds: Math.max(detail.voiceSeconds, prev?.dateKey === detail.dateKey ? prev.voiceSeconds : 0),
+        claimedToday: Boolean(detail.claimedToday || (prev?.dateKey === detail.dateKey && prev.claimedToday)),
+      }));
+    };
+
+    const onVoiceRoomPresence = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ active?: boolean }>).detail;
+      setInVoiceRoomLive(Boolean(detail?.active));
+    };
+
+    window.addEventListener('acc:voice-activity-updated', onVoiceActivityUpdated);
+    window.addEventListener('acc:voice-room-presence', onVoiceRoomPresence);
+
     return () => {
       active = false;
       unsub();
+      window.removeEventListener('acc:voice-activity-updated', onVoiceActivityUpdated);
+      window.removeEventListener('acc:voice-room-presence', onVoiceRoomPresence);
     };
   }, [currentUser?.accId]);
 
+  // Smooth 1-second local visual tick while staying inside a live voice room
+  useEffect(() => {
+    if (!currentUser || !inVoiceRoomLive) return;
+    const timer = setInterval(() => {
+      setVoiceActivity((prev) => {
+        const goalSeconds = prev?.goalSeconds || 1800;
+        const dateKey = getLocalDateKey();
+        const prevSec = prev && prev.dateKey === dateKey ? prev.voiceSeconds : 0;
+        const nextSec = Math.min(86400, prevSec + 1);
+        return {
+          accId: currentUser.accId.toUpperCase(),
+          dateKey,
+          voiceSeconds: nextSec,
+          goalSeconds,
+          goalMinutes: 30,
+          progressPct: Math.min(100, Math.round((nextSec / goalSeconds) * 100)),
+          goalMet: nextSec >= goalSeconds,
+          claimedToday: Boolean(prev && prev.dateKey === dateKey && prev.claimedToday),
+          bonusCoins: prev?.bonusCoins || 50,
+          bonusXp: prev?.bonusXp || 60,
+        };
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [currentUser?.accId, inVoiceRoomLive]);
+
+  const handleClaimVoiceBonus = async () => {
+    if (!currentUser) {
+      setAuthNoticeSource('club');
+      setShowAuthNotice(true);
+      return;
+    }
+    if (claimingVoiceBonus) return;
+    setClaimingVoiceBonus(true);
+    try {
+      const res = await ClubService.claimDailyVoiceBonus(currentUser);
+      setVoiceActivity(res.status);
+      if (res.approved) {
+        setPlayerProfile(res.profile);
+        SoundFX.win();
+        try {
+          confetti({ particleCount: 70, spread: 65, origin: { y: 0.7 } });
+        } catch {}
+        showToast(
+          `👑 बधाई हो! 30 मिनट वॉइस एक्टिविटी पूरी करने पर +${res.coinsAwarded} 🪙 & +${res.xpAwarded} XP मिले!`,
+          'success'
+        );
+      } else if (res.error) {
+        showToast(res.error, 'info');
+      }
+    } finally {
+      setClaimingVoiceBonus(false);
+    }
+  };
+
   const levelInfo = computeLevelInfo(playerProfile?.xp || 0);
+  const voiceSec = voiceActivity?.voiceSeconds ?? 0;
+  const voiceGoalSec = voiceActivity?.goalSeconds ?? 1800;
+  const voicePct = Math.min(100, Math.round((voiceSec / voiceGoalSec) * 100));
+  const voiceGoalMet = voiceSec >= voiceGoalSec;
+  const voiceClaimed = Boolean(voiceActivity?.claimedToday);
+  const voiceRemainingSec = Math.max(0, voiceGoalSec - voiceSec);
+  const formatVoiceClock = (sec: number) => {
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  };
+  const ringRadius = 17;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - voicePct / 100);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-1.5 sm:gap-2.5 overflow-hidden">
       {/* Compact Header Bar + Coin Capsule + 4 Quick Shortcuts + 4 Symmetric Tabs */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2 sm:p-3 shadow-xs space-y-1.5 sm:space-y-2 shrink-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-violet-200/80 p-2 sm:p-3 shadow-xs space-y-1.5 sm:space-y-2 shrink-0">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 flex-wrap">
+          {/* Corner: User Profile + Right Next to It: Live Coins & Party Room Create Option */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
             <button
               type="button"
-              onClick={() => onOpen3DFrames && onOpen3DFrames()}
-              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-violet-600 via-fuchsia-600 to-amber-500 text-white flex items-center justify-center font-black text-sm shadow shrink-0 overflow-hidden border border-white ${
-                onOpen3DFrames ? 'cursor-pointer hover:scale-105 transition' : ''
-              }`}
-              title={onOpen3DFrames ? '3D फ्रेम व प्रोफाइल अवतार बदलें' : undefined}
+              onClick={() => {
+                if (!currentUser) {
+                  onGoToLogin();
+                } else if (onOpen3DFrames) {
+                  onOpen3DFrames();
+                } else if (onOpenProfile) {
+                  onOpenProfile();
+                } else {
+                  setActiveTab('growth');
+                }
+              }}
+              className="flex items-center gap-2 bg-slate-50 hover:bg-violet-50 border border-violet-200/80 rounded-2xl p-1 pr-2.5 cursor-pointer transition min-w-0 group"
+              title={currentUser ? 'मेरी यूज़र प्रोफाइल व रैंक' : 'लॉगिन करें'}
             >
-              {currentUser?.avatarUrl ? (
-                <img src={currentUser.avatarUrl} alt={currentUser.fullName} className="w-full h-full object-cover" />
-              ) : (
-                <Gamepad2 className="w-4 h-4 sm:w-5 sm:h-5" />
-              )}
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-tr from-[#16083b] via-[#2e1065] to-[#172554] text-white flex items-center justify-center font-black text-xs shadow-sm shrink-0 overflow-hidden border border-amber-300/70 p-0.5 group-hover:scale-105 transition-transform">
+                {currentUser?.avatarUrl ? (
+                  <img src={currentUser.avatarUrl} alt={currentUser.fullName} className="w-full h-full object-cover rounded-full" />
+                ) : (
+                  <AccLogo spin3d={false} size="custom" className="w-full h-full" />
+                )}
+              </div>
+              <div className="min-w-0 text-left leading-snug">
+                <div className="flex items-center gap-1 min-w-0">
+                  <span className="font-display font-black text-[11px] sm:text-xs text-[#2e1065] truncate max-w-[115px] sm:max-w-[160px] leading-snug">
+                    {currentUser ? currentUser.fullName : 'ACC GAMING INDIA'}
+                  </span>
+                  {currentUser && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-violet-600 text-white text-[8.5px] font-black shrink-0 leading-snug">
+                      LV.{levelInfo.level}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 truncate mt-0.5 leading-snug">
+                  {currentUser ? currentUser.accId : 'गेस्ट प्लेयर'}
+                </p>
+              </div>
             </button>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-xs sm:text-base font-black text-slate-900 truncate">
-                {currentUser ? `${currentUser.fullName} · ACC GAMING INDIA` : 'ACC GAMING INDIA · वॉइस रूम & पार्टी हब'}
-              </h2>
-              <p className="text-[10px] sm:text-xs text-slate-500 truncate">
-                {currentUser
-                  ? `${currentUser.accId} · लाइव वॉइस रूम्स · 6+ गेम्स · डेली स्पिन`
-                  : 'लाइव वॉइस रूम्स · मल्टीप्लेयर गेम्स · डेली स्पिन & रैंकिंग'}
-              </p>
-            </div>
+
+            {currentUser && (
+              <>
+                {/* Coins Capsule Right Beside User Profile */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('entertainment')}
+                  className="flex items-center gap-1.5 bg-gradient-to-r from-amber-50 to-yellow-100 hover:brightness-95 border border-amber-300 rounded-full px-2.5 sm:px-3 py-1.5 text-xs font-black text-amber-950 cursor-pointer transition tabular-nums shadow-xs shrink-0"
+                  title="मेरे कॉइन्स व कॉइन स्टोर"
+                >
+                  <Coins className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>{(playerProfile?.coins ?? 0).toLocaleString('en-IN')}</span>
+                  <span className="text-[9.5px] font-bold text-amber-700 hidden xs:inline">Coins</span>
+                </button>
+
+                {/* Create Party Room Button Right Beside Coins */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('party');
+                    setCreateRoomSignal((n) => n + 1);
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#16083b] via-violet-700 to-fuchsia-600 hover:brightness-110 text-white text-[11px] sm:text-xs font-black cursor-pointer shadow-sm border border-violet-300/40 transition active:translate-y-0.5 shrink-0"
+                  title="अपना नया लाइव पार्टी / वॉइस रूम बनाएं"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-300 stroke-[2.75]" />
+                  <Radio className="w-3.5 h-3.5 text-amber-200 hidden sm:inline" />
+                  <span>पार्टी रूम बनाएं</span>
+                </button>
+              </>
+            )}
           </div>
 
           {currentUser ? (
             <div className="flex items-center flex-wrap gap-1 sm:gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setActiveTab('entertainment')}
-                className="flex items-center gap-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-full px-2 py-1 text-[10.5px] sm:text-xs font-black text-amber-800 cursor-pointer transition tabular-nums"
-                title="कॉइन शॉप & डेली स्पिन खोलें"
-              >
-                <Coins className="w-3.5 h-3.5 text-amber-500" />
-                <span>{playerProfile?.coins ?? 0}</span>
-                <Plus className="w-3 h-3 text-amber-700" />
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setActiveTab('growth')}
                 className="flex items-center gap-1 bg-slate-50 hover:bg-blue-50 border border-slate-200 rounded-full px-2 py-1 text-[10.5px] sm:text-xs font-black text-[#2874f0] cursor-pointer transition tabular-nums"
               >
                 <TrendingUp className="w-3 h-3" />
-                <span>LV.{levelInfo.level}</span>
-                <span className="hidden sm:inline font-mono text-slate-700">· {playerProfile?.xp ?? 0}XP</span>
+                <span className="font-mono text-slate-700">{playerProfile?.xp ?? 0}XP</span>
               </button>
 
               {embeddedInDashboard && onOpenWallet && (
@@ -279,7 +424,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
             }`}
           >
             <Gamepad2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-            <span className="truncate">गेम्स (6)</span>
+            <span className="truncate">गेम्स (8)</span>
           </button>
 
           <button
@@ -397,6 +542,141 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-0.5 space-y-3">
+        {/* DAILY VOICE ACTIVITY SECTION (30-Min Goal -> Extra Coins + Circular Progress Ring with Crown) */}
+        <section
+          aria-label="Daily Voice Activity"
+          className={`relative rounded-2xl border p-2.5 sm:p-3 shadow-xs transition overflow-hidden ${
+            voiceGoalMet
+              ? 'bg-gradient-to-r from-amber-50 via-yellow-50/95 to-emerald-50 border-amber-300'
+              : 'bg-gradient-to-r from-violet-50 via-white to-sky-50 border-violet-200/90'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              {/* Small Circular Progress Ring (Displays Crown Icon when 30-min Goal is Met) */}
+              <div
+                className="relative w-12 h-12 shrink-0 flex items-center justify-center"
+                title={voiceGoalMet ? '30 मिनट का लक्ष्य पूरा! 👑' : `${voicePct}% पूर्ण`}
+              >
+                <svg viewBox="0 0 44 44" className="w-12 h-12 -rotate-90 drop-shadow-xs">
+                  <defs>
+                    <linearGradient id="accVoiceGoalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor={voiceGoalMet ? '#f59e0b' : '#8b5cf6'} />
+                      <stop offset="100%" stopColor={voiceGoalMet ? '#10b981' : '#ec4899'} />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r={ringRadius}
+                    fill={voiceGoalMet ? 'rgba(254, 243, 199, 0.7)' : 'rgba(241, 245, 249, 0.9)'}
+                    stroke="#e2e8f0"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="url(#accVoiceGoalGrad)"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                    className="transition-all duration-500 ease-out"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  {voiceGoalMet ? (
+                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow ring-2 ring-white animate-bounce">
+                      <Crown className="w-4 h-4 fill-slate-950/15" />
+                    </div>
+                  ) : (
+                    <span className="text-[10px] font-black text-violet-900 tabular-nums">
+                      {voicePct}%
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="text-xs sm:text-sm font-black text-slate-900 tracking-tight">
+                    Daily Voice Activity
+                  </h3>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black tabular-nums">
+                    <Coins className="w-3 h-3 text-amber-600" />
+                    +50 Extra Coins
+                  </span>
+                  {inVoiceRoomLive && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                      LIVE
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10.5px] sm:text-xs text-slate-600 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono font-bold text-slate-800 tabular-nums">
+                    {formatVoiceClock(Math.min(voiceGoalSec, voiceSec))} / 30:00
+                  </span>
+                  <span>·</span>
+                  {voiceGoalMet ? (
+                    <span className="font-bold text-emerald-700">
+                      👑 लक्ष्य पूरा! 30+ मिनट पूरे हुए
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-violet-500" />
+                      वॉइस रूम में {Math.ceil(voiceRemainingSec / 60)} मिनट और रुकें
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              {!currentUser ? (
+                <button
+                  type="button"
+                  onClick={onGoToLogin}
+                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:brightness-110 text-white text-[11px] font-black cursor-pointer shadow-xs transition"
+                >
+                  लॉगिन कर कमाएं 🪙
+                </button>
+              ) : voiceClaimed ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-black">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>+50 🪙 Claimed</span>
+                </span>
+              ) : voiceGoalMet ? (
+                <button
+                  type="button"
+                  onClick={handleClaimVoiceBonus}
+                  disabled={claimingVoiceBonus}
+                  className="acc-voice-join-ripple-gold px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-500 hover:brightness-105 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
+                >
+                  <Crown className="w-3.5 h-3.5" />
+                  <span>{claimingVoiceBonus ? 'क्रेडिट हो रहा...' : 'Claim +50 🪙'}</span>
+                </button>
+              ) : activeTab !== 'party' ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('party')}
+                  className="acc-voice-join-ripple px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white text-[11px] font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>वॉइस रूम जुड़ें</span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-100 border border-violet-200 text-violet-800 text-[10.5px] font-black">
+                  <Mic className="w-3 h-3 text-fuchsia-600" />
+                  <span>{inVoiceRoomLive ? 'समय जुड़ रहा है...' : 'रूम में जुड़ें'}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
+
         <Suspense
           fallback={
             <div className="py-12 flex items-center justify-center">
@@ -411,6 +691,8 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
             <PartyRoomView
               currentUser={currentUser}
               playerProfile={playerProfile}
+              initialChannel={initialVoiceChannel}
+              openCreateSignal={createRoomSignal}
               onRequireLogin={() => {
                 setAuthNoticeSource('club');
                 setShowAuthNotice(true);

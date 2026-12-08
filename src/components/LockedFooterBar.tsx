@@ -123,7 +123,7 @@ const Nav3DButton: React.FC<NavButtonProps> = ({
         style={textBoxBg ? { backgroundColor: textBoxBg } : undefined}
       >
         <span
-          className={`text-[8.5px] sm:text-[9.5px] font-black tracking-tight leading-none block w-full truncate ${
+          className={`text-[8.5px] sm:text-[9.5px] font-black tracking-tight leading-[1.3] py-0.5 block w-full truncate ${
             textBoxBg || (isSpecial && !isActive) || themeColor === 'blue' || style?.backgroundColor ? 'text-white' : ''
           }`}
         >
@@ -131,7 +131,7 @@ const Nav3DButton: React.FC<NavButtonProps> = ({
         </span>
         {subLabel && (
           <span
-            className={`hidden sm:block text-[7.5px] font-bold leading-none mt-0.5 font-mono truncate max-w-full ${
+            className={`hidden sm:block text-[7.5px] font-bold leading-[1.25] mt-0.5 font-mono truncate max-w-full ${
               textBoxBg ? 'text-yellow-300' : isSpecial && !isActive ? 'text-yellow-200' : themeColor === 'blue' || style?.backgroundColor ? 'text-blue-100' : 'text-slate-500'
             }`}
           >
@@ -155,11 +155,10 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
 
   return (
     <div 
-      className="relative z-40 shrink-0 w-full select-none shadow-[0_-4px_20px_rgba(0,0,0,0.22)] border-t border-blue-400/40 bg-[#1d25ad] backdrop-blur-md"
-      style={{ backgroundColor: '#1d25ad' }}
+      className="relative z-40 shrink-0 w-full select-none shadow-[0_-6px_26px_rgba(15,7,40,0.35)] border-t border-violet-300/30 bg-gradient-to-r from-[#16083b] via-[#2e1065] to-[#172554] backdrop-blur-md"
     >
       {/* 1. COMPACT SINGLE-LINE LIVE NEWS TICKER */}
-      <div className="bg-[#090d16] text-white px-2 sm:px-3 py-0.5 text-[10px] sm:text-xs flex items-center justify-between gap-2 border-b border-slate-800 w-full">
+      <div className="bg-[#0b041f]/95 text-white px-2 sm:px-3 py-0.5 text-[10px] sm:text-xs flex items-center justify-between gap-2 border-b border-violet-400/20 w-full">
         {/* LIVE NEWS Badge */}
         <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white font-black text-[10px] sm:text-[11px] tracking-wider uppercase shrink-0 shadow-[0_2px_8px_rgba(225,29,72,0.5)] border border-red-400/40 select-none">
           <span className="relative flex h-2 w-2">
@@ -173,7 +172,7 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
         </div>
 
         {/* Continuous Full-Width Crystal Clear Announcement Marquee */}
-        <div className="overflow-hidden whitespace-nowrap text-[11px] sm:text-xs text-yellow-300 font-bold tracking-tight flex-1 relative flex items-center">
+        <div className="overflow-hidden whitespace-nowrap text-[11px] sm:text-xs text-yellow-300 font-bold tracking-tight min-w-0 flex-1 relative flex items-center">
           <div className="inline-block animate-marquee hover:[animation-play-state:paused] cursor-default drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]">
             <span className="inline-block px-4">
               {currentUser ? (

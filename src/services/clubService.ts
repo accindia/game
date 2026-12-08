@@ -20,6 +20,7 @@ import {
 } from './firestore';
 import {
   AvatarFrameType,
+  DailyVoiceActivityStatus,
   Member,
   MultiplayerGameMatch,
   PartyRoom,
@@ -483,7 +484,11 @@ export const ClubService = {
     return { profile: saved, leveledUp: saved.level > prevLevel };
   },
 
-  async fetchWeeklyRewardsStatus(accId: string, existingProfile?: PlayerProfile | null): Promise<WeeklyRewardsStatus> {
+  async fetchWeeklyRewardsStatus(
+    accId: string,
+    existingProfile?: PlayerProfile | null,
+    explicitLogin: boolean = false
+  ): Promise<WeeklyRewardsStatus> {
     const cleanId = sanitizeId(accId).toUpperCase();
     const dateKey = getLocalDateKey();
     const yesterdayKey = getYesterdayLocalDateKey();
@@ -521,10 +526,12 @@ export const ClubService = {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3000);
-      const resp = await fetch(
-        `/api/club/weekly-rewards?accId=${encodeURIComponent(cleanId)}&dateKey=${encodeURIComponent(dateKey)}`,
-        { signal: controller.signal }
-      );
+      const query = new URLSearchParams({
+        accId: cleanId,
+        dateKey,
+        ...(explicitLogin ? { explicitLogin: '1' } : {}),
+      });
+      const resp = await fetch(`/api/club/weekly-rewards?${query.toString()}`, { signal: controller.signal });
       clearTimeout(timer);
       if (resp.ok) {
         const data = (await resp.json()) as Partial<WeeklyRewardsStatus> & { ok?: boolean };
@@ -737,6 +744,260 @@ export const ClubService = {
       lastSpinAt: new Date().toISOString(),
     });
     return { profile: saved, approved: true };
+  },
+
+  async fetchDailyVoiceActivity(accId: string): Promise<DailyVoiceActivityStatus> {
+    const cleanId = sanitizeId(accId).toUpperCase();
+    const dateKey = getLocalDateKey();
+    const storageKey = `acc_daily_voice_${cleanId}_${dateKey}`;
+
+    const buildStatus = (voiceSeconds: number, claimedToday: boolean): DailyVoiceActivityStatus => {
+      const goalSeconds = 1800;
+      const clamped = Math.max(0, Math.round(voiceSeconds));
+      return {
+        accId: cleanId,
+        dateKey,
+        voiceSeconds: clamped,
+        goalSeconds,
+        goalMinutes: 30,
+        progressPct: Math.min(100, Math.round((clamped / goalSeconds) * 100)),
+        goalMet: clamped >= goalSeconds,
+        claimedToday,
+        bonusCoins: 50,
+        bonusXp: 60,
+      };
+    };
+
+    let localSec = 0;
+    let localClaimed = false;
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(storageKey) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { seconds?: number; claimed?: boolean };
+        localSec = Math.max(0, Number(parsed.seconds || 0));
+        localClaimed = Boolean(parsed.claimed);
+      }
+    } catch {}
+
+    if (typeof fetch === 'function') {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const resp = await fetch(
+          `/api/voice/daily-activity?accId=${encodeURIComponent(cleanId)}&dateKey=${encodeURIComponent(dateKey)}`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timer);
+        if (resp.ok) {
+          const data = (await resp.json()) as Partial<DailyVoiceActivityStatus> & { ok?: boolean };
+          if (data.ok) {
+            const merged = buildStatus(
+              Math.max(Number(data.voiceSeconds || 0), localSec),
+              Boolean(data.claimedToday || localClaimed)
+            );
+            try {
+              window.localStorage.setItem(
+                storageKey,
+                JSON.stringify({ seconds: merged.voiceSeconds, claimed: merged.claimedToday })
+              );
+            } catch {}
+            return merged;
+          }
+        }
+      } catch {}
+    }
+
+    return buildStatus(localSec, localClaimed);
+  },
+
+  async recordDailyVoiceHeartbeat(
+    accId: string,
+    roomId: string,
+    deltaSeconds: number = 15
+  ): Promise<DailyVoiceActivityStatus> {
+    const cleanId = sanitizeId(accId).toUpperCase();
+    const dateKey = getLocalDateKey();
+    const storageKey = `acc_daily_voice_${cleanId}_${dateKey}`;
+    const safeDelta = Math.max(1, Math.min(35, Math.round(deltaSeconds)));
+
+    let localSec = 0;
+    let localClaimed = false;
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(storageKey) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { seconds?: number; claimed?: boolean };
+        localSec = Math.max(0, Number(parsed.seconds || 0));
+        localClaimed = Boolean(parsed.claimed);
+      }
+    } catch {}
+
+    let nextSeconds = Math.min(86400, localSec + safeDelta);
+    let nextClaimed = localClaimed;
+
+    if (typeof fetch === 'function') {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const resp = await fetch('/api/voice/daily-activity/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accId: cleanId, roomId, dateKey, deltaSeconds: safeDelta }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (resp.ok) {
+          const data = (await resp.json()) as Partial<DailyVoiceActivityStatus> & { ok?: boolean };
+          if (data.ok) {
+            nextSeconds = Math.max(Number(data.voiceSeconds || 0), nextSeconds);
+            nextClaimed = Boolean(data.claimedToday || nextClaimed);
+          }
+        }
+      } catch {}
+    }
+
+    const goalSeconds = 1800;
+    const status: DailyVoiceActivityStatus = {
+      accId: cleanId,
+      dateKey,
+      voiceSeconds: nextSeconds,
+      goalSeconds,
+      goalMinutes: 30,
+      progressPct: Math.min(100, Math.round((nextSeconds / goalSeconds) * 100)),
+      goalMet: nextSeconds >= goalSeconds,
+      claimedToday: nextClaimed,
+      bonusCoins: 50,
+      bonusXp: 60,
+    };
+
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ seconds: status.voiceSeconds, claimed: status.claimedToday })
+      );
+      window.dispatchEvent(new CustomEvent('acc:voice-activity-updated', { detail: status }));
+    } catch {}
+
+    return status;
+  },
+
+  async claimDailyVoiceBonus(member: Member): Promise<{
+    approved: boolean;
+    alreadyClaimed?: boolean;
+    coinsAwarded: number;
+    xpAwarded: number;
+    profile: PlayerProfile;
+    status: DailyVoiceActivityStatus;
+    error?: string;
+  }> {
+    const cleanId = sanitizeId(member.accId).toUpperCase();
+    const dateKey = getLocalDateKey();
+    const storageKey = `acc_daily_voice_${cleanId}_${dateKey}`;
+    const currentProfile = await this.getOrCreatePlayerProfile(member);
+    const currentStatus = await this.fetchDailyVoiceActivity(cleanId);
+
+    if (currentStatus.claimedToday) {
+      return {
+        approved: false,
+        alreadyClaimed: true,
+        coinsAwarded: 0,
+        xpAwarded: 0,
+        profile: currentProfile,
+        status: currentStatus,
+        error: 'आज का Daily Voice Activity रिवॉर्ड पहले ही Claim हो चुका है!',
+      };
+    }
+
+    let coinsAwarded = 50;
+    let xpAwarded = 60;
+    let verifiedStatus = currentStatus;
+
+    if (typeof fetch === 'function') {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const resp = await fetch('/api/voice/daily-activity/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accId: cleanId, dateKey }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        const data = (await resp.json().catch(() => ({}))) as {
+          approved?: boolean;
+          alreadyClaimed?: boolean;
+          coinsAwarded?: number;
+          xpAwarded?: number;
+          status?: DailyVoiceActivityStatus;
+          error?: string;
+        };
+        if (!resp.ok || data.approved === false) {
+          return {
+            approved: false,
+            alreadyClaimed: Boolean(data.alreadyClaimed),
+            coinsAwarded: 0,
+            xpAwarded: 0,
+            profile: currentProfile,
+            status: data.status || currentStatus,
+            error: data.error || '30 मिनट पूरे होने के बाद ही कॉइन्स Claim कर सकते हैं।',
+          };
+        }
+        if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
+        if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
+        if (data.status) verifiedStatus = data.status;
+      } catch {
+        if (!currentStatus.goalMet) {
+          return {
+            approved: false,
+            coinsAwarded: 0,
+            xpAwarded: 0,
+            profile: currentProfile,
+            status: currentStatus,
+            error: '30 मिनट पूरे होने के बाद ही कॉइन्स Claim कर सकते हैं।',
+          };
+        }
+      }
+    } else if (!currentStatus.goalMet) {
+      return {
+        approved: false,
+        coinsAwarded: 0,
+        xpAwarded: 0,
+        profile: currentProfile,
+        status: currentStatus,
+        error: '30 मिनट पूरे होने के बाद ही कॉइन्स Claim कर सकते हैं।',
+      };
+    }
+
+    const updatedStatus: DailyVoiceActivityStatus = {
+      ...verifiedStatus,
+      claimedToday: true,
+      goalMet: true,
+      progressPct: 100,
+    };
+
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ seconds: Math.max(1800, updatedStatus.voiceSeconds), claimed: true })
+      );
+      window.dispatchEvent(new CustomEvent('acc:voice-activity-updated', { detail: updatedStatus }));
+    } catch {}
+
+    const rewardRes = await this.awardXpAndCoins(
+      member,
+      xpAwarded,
+      coinsAwarded,
+      { voiceMinutes: 30 },
+      'voice_host'
+    );
+
+    return {
+      approved: true,
+      alreadyClaimed: false,
+      coinsAwarded,
+      xpAwarded,
+      profile: rewardRes.profile,
+      status: updatedStatus,
+    };
   },
 
   async purchaseCoinShopItem(

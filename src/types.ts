@@ -529,6 +529,9 @@ export interface PartyRoom {
   isActive: boolean;
   isLocked?: boolean;
   activeMusicMood?: 'chill' | 'bollywood' | 'lofi' | 'party' | 'none';
+  activeGameMatchId?: string | null;
+  activeGameType?: MultiplayerGameType | null;
+  micRequests?: { accId: string; fullName: string }[];
   totalGiftsCoins: number;
   createdAt: string;
   updatedAt: string;
@@ -554,9 +557,22 @@ export interface VoiceSignal {
   roomId: string;
   fromAccId: string;
   toAccId: string;
-  type: 'offer' | 'answer' | 'ice';
+  type: 'offer' | 'answer' | 'ice' | 'peer-ready';
   payload: string;
   createdAt: string;
+}
+
+export interface DailyVoiceActivityStatus {
+  accId: string;
+  dateKey: string;
+  voiceSeconds: number;
+  goalSeconds: number;
+  goalMinutes: number;
+  progressPct: number;
+  goalMet: boolean;
+  claimedToday: boolean;
+  bonusCoins: number;
+  bonusXp: number;
 }
 
 export type MultiplayerGameType =
@@ -565,7 +581,9 @@ export type MultiplayerGameType =
   | 'quiz_battle'
   | 'number_clash'
   | 'whos_spy'
-  | 'lucky_bingo';
+  | 'lucky_bingo'
+  | 'draw_guess'
+  | 'mic_grab';
 
 export interface MultiplayerGamePlayer {
   accId: string;
@@ -575,6 +593,14 @@ export interface MultiplayerGamePlayer {
   position: number;
   ready: boolean;
   avatarUrl?: string;
+}
+
+export interface MatchChatMessage {
+  id: string;
+  accId: string;
+  name: string;
+  text: string;
+  timestamp: string;
 }
 
 export interface MultiplayerGameMatch {
@@ -593,6 +619,7 @@ export interface MultiplayerGameMatch {
   boardState: string;
   winnerAccId?: string;
   round: number;
+  chat?: MatchChatMessage[];
   createdAt: string;
   updatedAt: string;
 }

@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import http from 'node:http';
-import { createGamesRouter } from './server/gamesEngine.js';
+import { createGamesRouter, attachGamesWebSocket } from './server/gamesEngine.js';
+import { createVoiceRouter, attachVoiceWebSocket } from './server/voiceEngine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -802,9 +803,15 @@ async function startServer() {
       return;
     }
     const dateKey = resolveDateKey(req.query?.dateKey);
+    const explicitLogin = req.query?.explicitLogin === '1';
     const state = loadServerState();
     const status = computeWeeklyStatus(state.rewardLedger[accId], dateKey);
-    res.json({ ok: true, accId, ...status });
+    res.json({
+      ok: true,
+      accId,
+      ...status,
+      shouldShowPopup: status.claimedToday ? false : explicitLogin ? true : status.shouldShowPopup,
+    });
   });
 
   app.post('/api/club/weekly-rewards/dismiss', (req: Request, res: Response) => {
@@ -961,9 +968,12 @@ async function startServer() {
   });
 
   // =========================================================================
-  // LIVE MULTI-USER MULTIPLAYER GAMES API + SSE STREAM (/api/games/*)
+  // LIVE MULTI-USER MULTIPLAYER GAMES & VOICE ROOMS API + WEBSOCKET (/ws/games & /ws/voice)
   // =========================================================================
   app.use('/api/games', createGamesRouter());
+  attachGamesWebSocket(httpServer);
+  app.use('/api/voice', createVoiceRouter());
+  attachVoiceWebSocket(httpServer);
 
   // =========================================================================
   // VITE MIDDLEWARE (DEV) OR STATIC BUNDLE (PROD)

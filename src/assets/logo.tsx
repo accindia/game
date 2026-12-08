@@ -153,6 +153,7 @@ export const ACC_OFFICIAL_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vi
   </g>
 </svg>`;
 
+// =========================================================================
 // Base64 Data URI for instantaneous Canvas drawing without ANY network call
 export const ACC_LOGO_DATA_URI =
   typeof window !== 'undefined'
@@ -161,12 +162,15 @@ export const ACC_LOGO_DATA_URI =
 
 export const ACC_LOGO_URL = ACC_LOGO_DATA_URI;
 
+const ACC_LOGO_INNER_MARKUP = ACC_OFFICIAL_LOGO_SVG.replace(/^<svg[^>]*>|<\/svg>$/gi, '');
+
 interface AccLogoProps {
   className?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'custom';
   alt?: string;
   watermark?: boolean;
   spin3d?: boolean;
+  orbitRings?: boolean;
 }
 
 /**
@@ -178,6 +182,7 @@ export const AccLogo: React.FC<AccLogoProps> = ({
   alt = 'ACC GAMING INDIA Official Logo',
   watermark = false,
   spin3d = false,
+  orbitRings = true,
 }) => {
   const sizeClasses = {
     xs: 'w-6 h-6',
@@ -189,26 +194,56 @@ export const AccLogo: React.FC<AccLogoProps> = ({
     custom: '',
   }[size];
 
+  const renderSvgFace = () => (
+    <svg
+      viewBox="0 0 500 500"
+      className="w-full h-full block"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      dangerouslySetInnerHTML={{ __html: ACC_LOGO_INNER_MARKUP }}
+    />
+  );
+
+  if (spin3d && !watermark) {
+    return (
+      <div
+        className={`inline-flex items-center justify-center shrink-0 select-none aspect-square acc-logo-3d-stage drop-shadow-[0_6px_16px_rgba(91,33,182,0.4)] ${sizeClasses} ${className}`}
+        title={alt}
+        aria-label={alt}
+        role="img"
+      >
+        <span aria-hidden="true" className="acc-logo-aura" />
+        {orbitRings && (
+          <>
+            <span aria-hidden="true" className="acc-3d-orbit-ring-a" />
+            <span aria-hidden="true" className="acc-3d-orbit-ring-b" />
+          </>
+        )}
+        <div className="acc-logo-3d-coin">
+          <div className="acc-logo-3d-rim" aria-hidden="true" />
+          <div className="acc-logo-3d-face">
+            {renderSvgFace()}
+            <span aria-hidden="true" className="acc-logo-shine" />
+          </div>
+          <div className="acc-logo-3d-back" aria-hidden="true">
+            {renderSvgFace()}
+            <span className="acc-logo-shine" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`inline-flex items-center justify-center shrink-0 select-none aspect-square transition-transform ${
-        spin3d ? 'acc-logo-3d-stage' : ''
-      } ${
         watermark ? 'opacity-15 pointer-events-none' : 'drop-shadow-[0_4px_12px_rgba(91,33,182,0.32)]'
       } ${sizeClasses} ${className}`}
       title={alt}
       aria-label={alt}
       role="img"
     >
-      <svg
-        viewBox="0 0 500 500"
-        className={`w-full h-full block ${spin3d ? 'acc-logo-3d-spinner' : ''}`}
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        dangerouslySetInnerHTML={{
-          __html: ACC_OFFICIAL_LOGO_SVG.replace(/^<svg[^>]*>|<\/svg>$/gi, ''),
-        }}
-      />
+      {renderSvgFace()}
     </div>
   );
 };

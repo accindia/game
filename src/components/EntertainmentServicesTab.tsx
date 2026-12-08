@@ -12,7 +12,7 @@ import {
   Gift,
 } from 'lucide-react';
 import { Member, PlayerProfile } from '../types';
-import { ClubService } from '../services/clubService';
+import { ClubService, getLocalDateKey } from '../services/clubService';
 import { SoundFX, startAmbientMusic, stopAmbientMusic } from '../utils/soundFx';
 import { CoinShopSection } from './CoinShopSection';
 
@@ -92,8 +92,10 @@ export const EntertainmentServicesTab: React.FC<EntertainmentServicesTabProps> =
     };
   }, []);
 
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const alreadySpunToday = Boolean(playerProfile?.lastSpinAt && playerProfile.lastSpinAt.slice(0, 10) === todayKey);
+  const todayKey = getLocalDateKey();
+  const alreadySpunToday = Boolean(
+    playerProfile?.lastSpinAt && getLocalDateKey(new Date(playerProfile.lastSpinAt)) === todayKey
+  );
 
   const handleSpinWheel = async () => {
     if (!currentUser) {
@@ -170,10 +172,10 @@ export const EntertainmentServicesTab: React.FC<EntertainmentServicesTabProps> =
                 return (
                   <div
                     key={idx}
-                    className="absolute inset-0 flex items-start justify-center pt-4 pointer-events-none"
+                    className="absolute inset-0 flex items-start justify-center pt-3 pointer-events-none"
                     style={{ transform: `rotate(${angle}deg)` }}
                   >
-                    <span className="text-[10px] font-black text-white drop-shadow-sm text-center max-w-[60px] leading-tight">
+                    <span className="text-[9.5px] font-black text-white drop-shadow-sm text-center max-w-[54px] leading-snug">
                       {seg.label}
                     </span>
                   </div>

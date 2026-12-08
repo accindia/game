@@ -8,10 +8,11 @@ import { AppFeedbackHost } from './components/AppFeedbackHost';
 import { ScreenBackgroundLayer } from './components/ScreenBackgroundLayer';
 import { GamingJoinModal } from './components/GamingJoinModal';
 import { getPrivacySafeDisplay } from './utils/privacyMask';
-import { ActiveWindow, Member, MultiplayerGameType, PlayerProfile, ScreenKey, SiteConfig } from './types';
+import { ActiveWindow, Member, MultiplayerGameType, PartyRoomCategory, PlayerProfile, ScreenKey, SiteConfig } from './types';
 import { StorageService, subscribeToSync } from './services/storage';
 import { FirestoreService } from './services/firestore';
 import { ClubService, getLocalDateKey, hasClaimedAttendanceToday } from './services/clubService';
+import { showToast } from './utils/appFeedback';
 import {
   Users,
   UserPlus,
@@ -89,12 +90,14 @@ export default function App() {
   const [bgCustomizerOpen, setBgCustomizerOpen] = useState(false);
   const [clubInitialTab, setClubInitialTab] = useState<'party' | 'games' | 'entertainment' | 'growth'>('party');
   const [clubInitialGame, setClubInitialGame] = useState<MultiplayerGameType | null>(null);
+  const [clubInitialVoiceChannel, setClubInitialVoiceChannel] = useState<{ category: PartyRoomCategory; title: string } | null>(null);
   const [gamingAuthOpen, setGamingAuthOpen] = useState(false);
   const [gamingAuthTab, setGamingAuthTab] = useState<'register' | 'login'>('register');
   const [gamingAuthContext, setGamingAuthContext] = useState<string | undefined>(undefined);
   const [pendingGamingTarget, setPendingGamingTarget] = useState<{
     type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
     gameId?: MultiplayerGameType;
+    voiceChannel?: { category: PartyRoomCategory; title: string };
   } | null>(null);
   const [weeklyModal, setWeeklyModal] = useState<{
     open: boolean;
@@ -110,6 +113,23 @@ export default function App() {
     profile: null,
   });
   const weeklyPopupCheckedRef = useRef<Set<string>>(new Set());
+  const explicitLoginAccIdRef = useRef<string | null>(null);
+
+  const persistWeeklyPopupToday = (member: Member, dateKey: string) => {
+    const updatedPrefs = {
+      ...(member.uiPreferences || {}),
+      lastWeeklyPopupDate: dateKey,
+      updatedAt: new Date().toISOString(),
+    };
+    const updatedMember = StorageService.updateMember(member.accId, {
+      uiPreferences: updatedPrefs,
+    });
+    if (updatedMember) {
+      StorageService.setCurrentUser(updatedMember, true);
+      setCurrentUser(updatedMember);
+    }
+    FirestoreService.updateMember(member.accId, { uiPreferences: updatedPrefs }).catch(() => {});
+  };
 
   // When a user logs in for the first time or from outside, default to dashboard if on login/register
   useEffect(() => {
@@ -118,22 +138,24 @@ export default function App() {
     }
   }, [currentUser, activeWindow]);
 
-  // Once-Per-Day Arrival Weekly Rewards Popup Trigger (Live API + Cross-Device Guard)
+  // Immediate Login / Once-Per-Day Arrival Weekly Rewards Popup Trigger (Live API + Cross-Device Guard)
   useEffect(() => {
     if (!currentUser) return;
     if (activeWindow === 'register' || activeWindow === 'login') return;
     if (currentUser.mustUpdatePassword || gamingAuthOpen) return;
 
     const todayKey = getLocalDateKey();
-    const checkKey = `${currentUser.accId.toUpperCase()}:${todayKey}`;
-    if (weeklyPopupCheckedRef.current.has(checkKey)) return;
+    const accKey = currentUser.accId.toUpperCase();
+    const checkKey = `${accKey}:${todayKey}`;
+    const isExplicitLogin = explicitLoginAccIdRef.current === accKey;
 
-    // Already shown/claimed/dismissed today across devices
-    if (currentUser.uiPreferences?.lastWeeklyPopupDate === todayKey) {
+    if (!isExplicitLogin && weeklyPopupCheckedRef.current.has(checkKey)) return;
+    if (!isExplicitLogin && currentUser.uiPreferences?.lastWeeklyPopupDate === todayKey) {
       weeklyPopupCheckedRef.current.add(checkKey);
       return;
     }
 
+    explicitLoginAccIdRef.current = null;
     weeklyPopupCheckedRef.current.add(checkKey);
     let active = true;
 
@@ -143,29 +165,23 @@ export default function App() {
         if (!active) return;
 
         if (hasClaimedAttendanceToday(profile)) {
+          if (currentUser.uiPreferences?.lastWeeklyPopupDate !== todayKey) {
+            persistWeeklyPopupToday(currentUser, todayKey);
+          }
           return;
         }
 
-        const status = await ClubService.fetchWeeklyRewardsStatus(currentUser.accId, profile);
+        const status = await ClubService.fetchWeeklyRewardsStatus(currentUser.accId, profile, isExplicitLogin);
         if (!active) return;
 
-        if (!status.claimedToday && status.shouldShowPopup) {
-          // Persist once-per-day shown marker immediately so refresh never shows twice today
-          ClubService.dismissWeeklyPopupToday(currentUser.accId).catch(() => {});
-          const updatedPrefs = {
-            ...(currentUser.uiPreferences || {}),
-            lastWeeklyPopupDate: todayKey,
-            updatedAt: new Date().toISOString(),
-          };
-          const updatedMember = StorageService.updateMember(currentUser.accId, {
-            uiPreferences: updatedPrefs,
-          });
-          if (updatedMember) {
-            StorageService.setCurrentUser(updatedMember, true);
-            setCurrentUser(updatedMember);
+        if (status.claimedToday) {
+          if (currentUser.uiPreferences?.lastWeeklyPopupDate !== todayKey) {
+            persistWeeklyPopupToday(currentUser, todayKey);
           }
-          FirestoreService.updateMember(currentUser.accId, { uiPreferences: updatedPrefs }).catch(() => {});
+          return;
+        }
 
+        if (status.shouldShowPopup) {
           setWeeklyModal({
             open: true,
             currentCycleDay: status.currentCycleDay || 1,
@@ -179,10 +195,9 @@ export default function App() {
       }
     };
 
-    const timer = setTimeout(checkAndShowWeeklyPopup, 320);
+    checkAndShowWeeklyPopup();
     return () => {
       active = false;
-      clearTimeout(timer);
     };
   }, [currentUser?.accId, activeWindow, currentUser?.mustUpdatePassword, gamingAuthOpen]);
 
@@ -398,17 +413,32 @@ export default function App() {
   }, [activeWindow]);
 
   const handleLogout = () => {
+    weeklyPopupCheckedRef.current.clear();
+    explicitLoginAccIdRef.current = null;
+    setWeeklyModal({
+      open: false,
+      currentCycleDay: 1,
+      completedDays: 0,
+      claimedToday: false,
+      profile: null,
+    });
     StorageService.setCurrentUser(null);
     setCurrentUser(null);
     handleNavigateWithScroll('home');
   };
 
   const handleLoginSuccess = (member: Member) => {
+    const accKey = member.accId.toUpperCase();
+    explicitLoginAccIdRef.current = accKey;
+    weeklyPopupCheckedRef.current.delete(`${accKey}:${getLocalDateKey()}`);
     setCurrentUser(member);
     handleNavigateWithScroll('dashboard');
   };
 
   const handleRegistrationSuccess = (member: Member) => {
+    const accKey = member.accId.toUpperCase();
+    explicitLoginAccIdRef.current = accKey;
+    weeklyPopupCheckedRef.current.delete(`${accKey}:${getLocalDateKey()}`);
     setCurrentUser(member);
     handleNavigateWithScroll('dashboard');
   };
@@ -416,28 +446,34 @@ export default function App() {
   const executeGamingTarget = (target: {
     type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
     gameId?: MultiplayerGameType;
+    voiceChannel?: { category: PartyRoomCategory; title: string };
   }) => {
     if (target.type === 'voice') {
       setClubInitialTab('party');
       setClubInitialGame(null);
+      setClubInitialVoiceChannel(target.voiceChannel || null);
       handleNavigateWithScroll('club');
     } else if (target.type === 'game') {
       setClubInitialTab('games');
       setClubInitialGame(target.gameId || 'whos_spy');
+      setClubInitialVoiceChannel(null);
       handleNavigateWithScroll('club');
     } else if (target.type === 'ranking') {
       setClubInitialTab('growth');
       setClubInitialGame(null);
+      setClubInitialVoiceChannel(null);
       handleNavigateWithScroll('club');
     } else if (target.type === 'tasks') {
       setClubInitialTab('entertainment');
       setClubInitialGame(null);
+      setClubInitialVoiceChannel(null);
       handleNavigateWithScroll('club');
     } else if (target.type === 'friends') {
       handleNavigateWithScroll('chat');
     } else if (target.type === 'records') {
       setClubInitialTab('growth');
       setClubInitialGame(null);
+      setClubInitialVoiceChannel(null);
       handleNavigateWithScroll('club');
     }
   };
@@ -448,6 +484,7 @@ export default function App() {
     pendingTarget?: {
       type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
       gameId?: MultiplayerGameType;
+      voiceChannel?: { category: PartyRoomCategory; title: string };
     }
   ) => {
     if (currentUser) {
@@ -544,11 +581,13 @@ export default function App() {
             onLaunchGame={(gameId) => {
               setClubInitialTab('games');
               setClubInitialGame(gameId);
+              setClubInitialVoiceChannel(null);
               handleNavigateWithScroll('club');
             }}
-            onLaunchClubTab={(tab) => {
+            onLaunchClubTab={(tab, voiceChannel) => {
               setClubInitialTab(tab);
               setClubInitialGame(null);
+              setClubInitialVoiceChannel(voiceChannel || null);
               handleNavigateWithScroll('club');
             }}
           />
@@ -574,7 +613,7 @@ export default function App() {
         {/* VIEW: REGISTRATION FORM (Only for non-logged in visitors) */}
         {activeWindow === 'register' && !currentUser && (
           <WindowFrame
-            title="ACC GAMING INDIA · फ्री गेमिंग 🆔 रजिस्ट्रेशन पोर्टल"
+            title="फ्री गेमिंग 🆔 रजिस्ट्रेशन पोर्टल"
             subtitle="🎮 केवल गेमिंग यूज़र के लिए फ्री (₹0) रजिस्ट्रेशन · SWIS/TWIS के लिए accindia.github.io पर जाएं"
             icon={<Gamepad2 className="w-4 h-4 text-amber-400" />}
             onClose={() => {
@@ -591,8 +630,11 @@ export default function App() {
               }}
               onGoToClub={(member) => {
                 setRegDefaultMode('free_gaming');
+                const accKey = member.accId.toUpperCase();
+                explicitLoginAccIdRef.current = accKey;
+                weeklyPopupCheckedRef.current.delete(`${accKey}:${getLocalDateKey()}`);
                 setCurrentUser(member);
-                setClubInitialTab('party');
+                setClubInitialTab('games');
                 handleNavigateWithScroll('club');
               }}
               onCancel={() => {
@@ -610,7 +652,7 @@ export default function App() {
         {/* VIEW: LOGIN (Only for non-logged in visitors) */}
         {activeWindow === 'login' && !currentUser && (
           <WindowFrame
-            title="ACC GAMING INDIA · गेमिंग लॉगिन (Login)"
+            title="गेमिंग लॉगिन (Login)"
             subtitle="Unique Gaming 🆔, @Username या मोबाइल नंबर से प्रवेश करें"
             icon={<Sparkles className="w-4 h-4 text-amber-400" />}
             onClose={() => setActiveWindow('home')}
@@ -855,7 +897,7 @@ export default function App() {
         {/* VIEW: PARTY CLUB, VOICE ROOM, MULTIPLAYER GAMES, ENTERTAINMENT & PLAYER GROWTH */}
         {activeWindow === 'club' && (
           <WindowFrame
-            title="ACC GAMING INDIA · लाइव वॉइस रूम व मल्टीप्लेयर गेम्स हब"
+            title="लाइव वॉइस रूम व मल्टीप्लेयर गेम्स हब"
             subtitle="लाइव वॉइस रूम (WebRTC) · 9+ पार्टी गेम्स · डेली स्पिन & म्यूज़िक · प्लेयर रैंकिंग"
             icon={<Gamepad2 className="w-4 h-4 text-yellow-300" />}
             onClose={() => handleNavigateWithScroll(currentUser ? 'dashboard' : 'home')}
@@ -864,8 +906,10 @@ export default function App() {
               currentUser={currentUser}
               initialTab={clubInitialTab}
               initialGame={clubInitialGame}
+              initialVoiceChannel={clubInitialVoiceChannel}
               onGoToLogin={() => handleOpenGamingAuth('login', '🔑 गेमिंग लॉगिन')}
               onGoToRegister={() => handleOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन')}
+              onOpenProfile={() => handleNavigateWithScroll('dashboard')}
             />
           </WindowFrame>
         )}
@@ -1018,6 +1062,9 @@ export default function App() {
           setPendingGamingTarget(null);
         }}
         onAuthSuccess={(member) => {
+          const accKey = member.accId.toUpperCase();
+          explicitLoginAccIdRef.current = accKey;
+          weeklyPopupCheckedRef.current.delete(`${accKey}:${getLocalDateKey()}`);
           setCurrentUser(member);
           setGamingAuthOpen(false);
           if (pendingGamingTarget) {
@@ -1025,7 +1072,7 @@ export default function App() {
             setPendingGamingTarget(null);
             executeGamingTarget(t);
           } else {
-            setClubInitialTab('party');
+            setClubInitialTab('games');
             handleNavigateWithScroll('club');
           }
         }}
@@ -1042,16 +1089,36 @@ export default function App() {
             completedDays={weeklyModal.completedDays}
             claimedToday={weeklyModal.claimedToday}
             onClose={() => {
+              const todayKey = getLocalDateKey();
               setWeeklyModal((prev) => ({ ...prev, open: false }));
               ClubService.dismissWeeklyPopupToday(currentUser.accId).catch(() => {});
+              persistWeeklyPopupToday(currentUser, todayKey);
             }}
-            onClaimSuccess={(updatedProfile) => {
+            onClaimSuccess={(updatedProfile, coinsAwarded) => {
+              const todayKey = getLocalDateKey();
               setWeeklyModal((prev) => ({
                 ...prev,
+                open: false,
                 profile: updatedProfile,
                 claimedToday: true,
                 completedDays: prev.currentCycleDay,
               }));
+              persistWeeklyPopupToday(currentUser, todayKey);
+
+              if (coinsAwarded > 0) {
+                showToast(
+                  `🎉 +${coinsAwarded} Coins आपके प्रोफाइल में Credit हो गए! गेमिंग पेज खुल रहा है...`,
+                  'success',
+                  3600
+                );
+              } else {
+                showToast('आज का Weekly Reward पहले ही Claim हो चुका है! गेमिंग पेज खुल रहा है...', 'info', 2800);
+              }
+
+              setClubInitialTab('games');
+              setClubInitialGame(null);
+              setClubInitialVoiceChannel(null);
+              handleNavigateWithScroll('club');
             }}
           />
         )}

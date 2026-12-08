@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Gamepad2,
@@ -16,6 +16,11 @@ import {
   Search,
   Sparkles,
   Vote,
+  Brush,
+  Mic,
+  RotateCcw,
+  Copy,
+  Wifi,
 } from 'lucide-react';
 import {
   Member,
@@ -26,6 +31,13 @@ import {
 import { ClubService } from '../services/clubService';
 import { SoundFX } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
+import {
+  DrawGuessBoard,
+  MicGrabBoard,
+  DiceFace3D,
+  MatchLiveChatBar,
+  DrawStrokeSegment,
+} from './RealTimeGameBoards';
 import spyPartyArt from '../assets/images/weplay_spy_party_art_1796290468855.jpg';
 import ludoQuizArt from '../assets/images/weplay_ludo_quiz_art_1796290468079.jpg';
 
@@ -62,6 +74,30 @@ const GAME_CATALOG: {
     icon: <Search className="w-5 h-5" />,
   },
   {
+    id: 'draw_guess',
+    title: 'Guess My Drawing (लाइव ड्रॉ & गेस)',
+    subtitle: 'लाइव कैनवास पर चित्र बनाएं व शब्द पहचानें',
+    badge: 'LIVE DRAW',
+    maxPlayers: 4,
+    prizeXp: 95,
+    prizeCoins: 80,
+    accent: 'from-emerald-500 to-green-600',
+    cardBg: 'from-emerald-50 via-white to-lime-50 border-emerald-200',
+    icon: <Brush className="w-5 h-5" />,
+  },
+  {
+    id: 'mic_grab',
+    title: 'Mic Grab Showdown (माइक बज़र रेस)',
+    subtitle: 'सबसे तेज़ बज़र दबाएं (ms) और जवाब जीतें',
+    badge: 'BUZZER',
+    maxPlayers: 4,
+    prizeXp: 85,
+    prizeCoins: 75,
+    accent: 'from-rose-500 to-pink-600',
+    cardBg: 'from-rose-50 via-white to-pink-50 border-rose-200',
+    icon: <Mic className="w-5 h-5" />,
+  },
+  {
     id: 'ludo_sprint',
     title: 'लूडो स्प्रिंट रेस',
     subtitle: '2 से 4 खिलाड़ी डाइस रेस व कैप्चर',
@@ -69,14 +105,14 @@ const GAME_CATALOG: {
     maxPlayers: 4,
     prizeXp: 100,
     prizeCoins: 80,
-    accent: 'from-emerald-500 to-teal-600',
-    cardBg: 'from-emerald-50 via-white to-teal-50 border-emerald-200',
+    accent: 'from-purple-600 to-violet-700',
+    cardBg: 'from-purple-50 via-white to-violet-50 border-purple-200',
     icon: <Dices className="w-5 h-5" />,
   },
   {
     id: 'quiz_battle',
     title: 'GK & टेक क्विज़ बैटल',
-    subtitle: '5 सवालों का तेज़ ज्ञान व माइक ग्रैब मुकाबला',
+    subtitle: '12 सवालों का तेज़ ज्ञान लाइव मुकाबला',
     badge: 'TRIVIA',
     maxPlayers: 4,
     prizeXp: 80,
@@ -89,7 +125,7 @@ const GAME_CATALOG: {
     id: 'lucky_bingo',
     title: 'लकी बिंगो 5×5 पार्टी',
     subtitle: '2 लाइन पूरी करके B-I-N-G-O जीतें',
-    badge: 'NEW',
+    badge: 'PARTY',
     maxPlayers: 4,
     prizeXp: 85,
     prizeCoins: 70,
@@ -111,14 +147,14 @@ const GAME_CATALOG: {
   },
   {
     id: 'number_clash',
-    title: 'नंबर क्लैश ड्यूल',
+    title: 'Oh My Card · नंबर क्लैश ड्यूल',
     subtitle: '5-राउंड माइंड कार्ड नंबर लड़ाई',
     badge: 'DUEL',
     maxPlayers: 2,
     prizeXp: 70,
     prizeCoins: 60,
-    accent: 'from-rose-500 to-pink-600',
-    cardBg: 'from-rose-50 via-white to-pink-50 border-rose-200',
+    accent: 'from-lime-600 to-emerald-700',
+    cardBg: 'from-lime-50 via-white to-emerald-50 border-lime-200',
     icon: <Zap className="w-5 h-5" />,
   },
 ];
@@ -304,6 +340,25 @@ function checkTicTacToeWinner(cells: (string | null)[]): { winnerSymbol: string 
   return { winnerSymbol: null, line: null, isDraw };
 }
 
+function pickSmartSoloTttCell(cells: (string | null)[]): number {
+  const empties = cells.map((v, i) => (v === null ? i : -1)).filter((i) => i !== -1);
+  if (empties.length === 0) return -1;
+  for (const idx of empties) {
+    const c = [...cells];
+    c[idx] = 'O';
+    if (checkTicTacToeWinner(c).winnerSymbol === 'O') return idx;
+  }
+  for (const idx of empties) {
+    const c = [...cells];
+    c[idx] = 'X';
+    if (checkTicTacToeWinner(c).winnerSymbol === 'X') return idx;
+  }
+  if (cells[4] === null) return 4;
+  const corners = [0, 2, 6, 8].filter((i) => cells[i] === null);
+  if (corners.length > 0) return corners[Math.floor(Math.random() * corners.length)];
+  return empties[Math.floor(Math.random() * empties.length)];
+}
+
 export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   currentUser,
   playerProfile,
@@ -316,6 +371,14 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   const [soloModeGame, setSoloModeGame] = useState<MultiplayerGameType | null>(null);
   const [rewardedMatchIds, setRewardedMatchIds] = useState<Record<string, boolean>>({});
   const [selectedSpotlight, setSelectedSpotlight] = useState<MultiplayerGameType | null>(initialGame);
+  const [onlineCount, setOnlineCount] = useState<number>(1);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [liveStrokeEvent, setLiveStrokeEvent] = useState<{
+    matchId: string;
+    segment: DrawStrokeSegment;
+    ts: number;
+  } | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     setSelectedSpotlight(initialGame);
@@ -373,15 +436,85 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
 
   useEffect(() => {
     let closed = false;
-    fetch('/api/games/matches')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { ok?: boolean; matches?: MultiplayerGameMatch[] } | null) => {
-        if (!closed && data?.ok && Array.isArray(data.matches)) {
-          setMatches(data.matches);
-        }
-      })
-      .catch(() => {});
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingInterval: ReturnType<typeof setInterval> | null = null;
 
+    const loadInitialMatches = () => {
+      fetch('/api/games/matches')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; matches?: MultiplayerGameMatch[]; onlineCount?: number } | null) => {
+          if (!closed && data?.ok && Array.isArray(data.matches)) {
+            setMatches(data.matches);
+            if (typeof data.onlineCount === 'number') setOnlineCount(data.onlineCount);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadInitialMatches();
+
+    const connectWebSocket = () => {
+      if (closed || typeof WebSocket === 'undefined') return;
+      try {
+        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(`${wsProto}//${window.location.host}/ws/games`);
+        wsRef.current = socket;
+
+        socket.onopen = () => {
+          if (closed) return;
+          setWsConnected(true);
+          if (pingInterval) clearInterval(pingInterval);
+          pingInterval = setInterval(() => {
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: 'ping' }));
+            }
+          }, 20000);
+        };
+
+        socket.onmessage = (event) => {
+          if (closed) return;
+          try {
+            const msg = JSON.parse(event.data) as {
+              type?: string;
+              matches?: MultiplayerGameMatch[];
+              match?: MultiplayerGameMatch;
+              matchId?: string;
+              segment?: DrawStrokeSegment;
+              onlineCount?: number;
+            };
+            if (typeof msg.onlineCount === 'number') {
+              setOnlineCount(msg.onlineCount);
+            }
+            if (msg.type === 'matches:sync' && Array.isArray(msg.matches)) {
+              setMatches(msg.matches);
+            } else if (msg.type === 'match:update' && msg.match) {
+              upsertLocalMatch(msg.match);
+            } else if (msg.type === 'draw:stroke' && msg.matchId && msg.segment) {
+              setLiveStrokeEvent({ matchId: msg.matchId, segment: msg.segment, ts: Date.now() });
+            }
+          } catch {
+            // ignore non-json message
+          }
+        };
+
+        socket.onclose = () => {
+          if (closed) return;
+          setWsConnected(false);
+          wsRef.current = null;
+          reconnectTimer = setTimeout(connectWebSocket, 2500);
+        };
+
+        socket.onerror = () => {
+          socket.close();
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connectWebSocket();
+
+    // SSE + light fallback poll if WebSocket is blocked by an intermediary proxy
     let evtSource: EventSource | null = null;
     if (typeof EventSource !== 'undefined') {
       evtSource = new EventSource('/api/games/stream');
@@ -392,29 +525,22 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           if (parsed?.type === 'matches' && Array.isArray(parsed.matches)) {
             setMatches(parsed.matches);
           }
-        } catch {
-          // ignore keepalive parse
-        }
-      };
-      evtSource.onerror = () => {
-        // Fallback polling handled if SSE temporarily reconnects
+        } catch {}
       };
     }
 
     const fallbackPoll = setInterval(() => {
-      fetch('/api/games/matches')
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { ok?: boolean; matches?: MultiplayerGameMatch[] } | null) => {
-          if (!closed && data?.ok && Array.isArray(data.matches)) {
-            setMatches(data.matches);
-          }
-        })
-        .catch(() => {});
-    }, 8000);
+      if (wsRef.current?.readyState !== WebSocket.OPEN) {
+        loadInitialMatches();
+      }
+    }, 10000);
 
     return () => {
       closed = true;
       clearInterval(fallbackPoll);
+      if (pingInterval) clearInterval(pingInterval);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (wsRef.current) wsRef.current.close();
       if (evtSource) evtSource.close();
     };
   }, []);
@@ -558,11 +684,124 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
     }
   };
 
+  const handleQuickMatch = async (gameId: MultiplayerGameType, withBot = false) => {
+    if (!currentUser) {
+      onRequireLogin();
+      return;
+    }
+    if (apiBusy) return;
+    setApiBusy(true);
+    try {
+      const res = await fetch('/api/games/quick-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gameType: gameId,
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          withBot,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        match?: MultiplayerGameMatch;
+        paired?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.match) {
+        showToast(data.error || 'त्वरित मैच शुरू नहीं हो सका।', 'error');
+        return;
+      }
+      SoundFX.tap();
+      upsertLocalMatch(data.match);
+      setSoloModeGame(null);
+      setActiveMatchId(data.match.id);
+      if (data.paired) {
+        showToast('⚡ लाइव प्रतिद्वंद्वी मिल गया — मैच शुरू!', 'success');
+      } else if (withBot) {
+        showToast('🤖 Smart AI लाइव बोर्ड तैयार है!', 'success');
+      }
+    } catch {
+      showToast('नेटवर्क त्रुटि: लाइव सर्वर से संपर्क नहीं हो सका।', 'error');
+    } finally {
+      setApiBusy(false);
+    }
+  };
+
+  const handleRematch = async (matchId: string) => {
+    if (!currentUser) return;
+    try {
+      const res = await fetch(`/api/games/${encodeURIComponent(matchId)}/rematch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accId: currentUser.accId }),
+      });
+      const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
+      if (!res.ok || !data.ok || !data.match) {
+        showToast(data.error || 'रीमैच शुरू नहीं हो सका।', 'warning');
+        return;
+      }
+      SoundFX.tap();
+      setRewardedMatchIds((prev) => {
+        const copy = { ...prev };
+        delete copy[matchId];
+        return copy;
+      });
+      upsertLocalMatch(data.match);
+    } catch {
+      showToast('रीमैच नेटवर्क त्रुटि।', 'error');
+    }
+  };
+
+  const handleSendMatchChat = async (matchId: string, text: string) => {
+    if (!currentUser || !text.trim()) return;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'match:chat',
+          matchId,
+          accId: currentUser.accId,
+          name: currentUser.fullName,
+          text,
+        })
+      );
+      return;
+    }
+    try {
+      const res = await fetch(`/api/games/${encodeURIComponent(matchId)}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accId: currentUser.accId,
+          name: currentUser.fullName,
+          text,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch };
+      if (res.ok && data.ok && data.match) upsertLocalMatch(data.match);
+    } catch {}
+  };
+
   const sendLiveMatchAction = async (
     actionType: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    preferWs = true
   ): Promise<boolean> => {
     if (!activeMatch || !currentUser) return false;
+    if (preferWs && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'match:action',
+          matchId: activeMatch.id,
+          accId: currentUser.accId,
+          actionType,
+          payload,
+        })
+      );
+      return true;
+    }
     try {
       const res = await fetch(`/api/games/${encodeURIComponent(activeMatch.id)}/action`, {
         method: 'POST',
@@ -645,6 +884,10 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       onRequireLogin();
       return;
     }
+    if (gameType === 'draw_guess' || gameType === 'mic_grab') {
+      void handleQuickMatch(gameType, true);
+      return;
+    }
     SoundFX.tap();
     setSoloModeGame(gameType);
     setSoloTttCells(Array(9).fill(null));
@@ -716,9 +959,8 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
     setSoloTttTurn('O');
 
     setTimeout(() => {
-      const empties = next.map((v, i) => (v === null ? i : -1)).filter((i) => i !== -1);
-      if (empties.length === 0) return;
-      const botPick = empties[Math.floor(Math.random() * empties.length)];
+      const botPick = pickSmartSoloTttCell(next);
+      if (botPick === -1) return;
       next[botPick] = 'O';
       const res2 = checkTicTacToeWinner(next);
       setSoloTttCells([...next]);
@@ -857,7 +1099,28 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
             </p>
           </div>
 
-          <div className="text-right">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(activeMatch.id).catch(() => {});
+                showToast(`रूम ID कॉपी: ${activeMatch.id}`, 'success');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+              <span>#{activeMatch.id.slice(-4).toUpperCase()}</span>
+            </button>
+            {activeMatch.status === 'finished' && (
+              <button
+                type="button"
+                onClick={() => handleRematch(activeMatch.id)}
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-[#2874f0] hover:brightness-110 text-white text-xs font-black flex items-center gap-1 cursor-pointer shadow"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>रीमैच (Rematch)</span>
+              </button>
+            )}
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black ${
                 activeMatch.status === 'finished'
@@ -1110,8 +1373,8 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           return (
             <div className="space-y-4">
               <div className="p-3 rounded-xl bg-slate-900 text-white text-xs flex flex-wrap items-center justify-between gap-2">
-                <span>{state.log}</span>
-                {state.lastDice && <span className="font-mono font-black text-amber-300 text-sm">🎲 {state.lastDice}</span>}
+                <span className="flex-1 min-w-0">{state.log}</span>
+                {state.lastDice && <DiceFace3D value={state.lastDice} />}
               </div>
 
               <div className="grid grid-cols-6 sm:grid-cols-8 gap-2">
@@ -1194,7 +1457,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
               <p className="text-sm font-bold text-emerald-950">
                 {activeMatch.status === 'finished'
                   ? `मैच समाप्त! विजेता: ${winnerPlayer?.fullName || 'टाई'}`
-                  : 'आपने सभी 5 सवाल पूरे कर लिए! अन्य खिलाड़ियों के पूरा होने का इंतज़ार करें...'}
+                  : `आपने सभी ${QUIZ_QUESTIONS.length} सवाल पूरे कर लिए! अन्य खिलाड़ियों के पूरा होने का इंतज़ार करें...`}
               </p>
             </div>
           );
@@ -1247,6 +1510,52 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
             </div>
           );
         })()}
+
+        {/* LIVE GAME 7: GUESS MY DRAWING (REAL-TIME CANVAS + WEBSOCKET) */}
+        {activeMatch.gameType === 'draw_guess' && currentUser && activeMatch.status !== 'waiting' && (
+          <DrawGuessBoard
+            match={activeMatch}
+            currentUserAccId={currentUser.accId}
+            liveExtraStroke={liveStrokeEvent}
+            onSendStroke={(segment) => {
+              void sendLiveMatchAction('draw_stroke', { segment }, true);
+            }}
+            onClearCanvas={() => {
+              SoundFX.tap();
+              void sendLiveMatchAction('draw_clear', {}, true);
+            }}
+            onSubmitGuess={(guess) => {
+              SoundFX.tap();
+              void sendLiveMatchAction('draw_guess', { guess }, true);
+            }}
+          />
+        )}
+
+        {/* LIVE GAME 8: MIC GRAB SHOWDOWN (LIVE MS REACTION BUZZER) */}
+        {activeMatch.gameType === 'mic_grab' && currentUser && activeMatch.status !== 'waiting' && (
+          <MicGrabBoard
+            match={activeMatch}
+            currentUserAccId={currentUser.accId}
+            questions={QUIZ_QUESTIONS}
+            onGrabMic={() => {
+              SoundFX.tap();
+              void sendLiveMatchAction('mic_grab_press', {}, true);
+            }}
+            onAnswerQuestion={(optionIndex) => {
+              SoundFX.tap();
+              void sendLiveMatchAction('mic_answer', { optionIndex }, true);
+            }}
+          />
+        )}
+
+        {/* REAL-TIME MATCH CHAT & QUICK EMOJI REACTIONS */}
+        <MatchLiveChatBar
+          messages={activeMatch.chat || []}
+          currentUserAccId={currentUser.accId}
+          onSendChat={(text) => {
+            void handleSendMatchChat(activeMatch.id, text);
+          }}
+        />
       </div>
     );
   }
@@ -1700,20 +2009,27 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
               <p className="text-[11px] text-white/90 truncate">{spotlightMeta.subtitle}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
             <button
               type="button"
-              onClick={() => handleCreateLiveMatch(spotlightMeta.id)}
+              onClick={() => handleQuickMatch(spotlightMeta.id, false)}
               className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 text-xs font-black cursor-pointer shadow"
             >
-              🎮 लाइव रूम बनाएं
+              ⚡ तुरंत लाइव मैच
             </button>
             <button
               type="button"
-              onClick={() => startSoloGame(spotlightMeta.id)}
+              onClick={() => handleQuickMatch(spotlightMeta.id, true)}
               className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-black cursor-pointer border border-white/30"
             >
-              🤖 तुरंत सोलो खेलें
+              🤖 vs Smart AI
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCreateLiveMatch(spotlightMeta.id)}
+              className="px-3.5 py-2 rounded-xl bg-slate-950/35 hover:bg-slate-950/50 text-white text-xs font-bold cursor-pointer border border-white/20"
+            >
+              ➕ नया रूम
             </button>
           </div>
         </div>
@@ -1811,19 +2127,31 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
         </div>
       </div>
 
-      {/* All 6 WePlay Style Game Cards */}
+      {/* All 8 Real-Time Playable Game Cards */}
       <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 space-y-2.5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm sm:text-base font-black text-slate-900">सभी मल्टीप्लेयर गेम्स (6 गेम्स)</h3>
-            <p className="text-[11px] text-slate-500">लाइव रूम में दोस्तों संग खेलें या AI बॉट से प्रैक्टिस करें</p>
+            <h3 className="text-sm sm:text-base font-black text-slate-900">सभी रियल-टाइम गेम्स (8 गेम्स)</h3>
+            <p className="text-[11px] text-slate-500">1-क्लिक लाइव मैचमेकिंग या Smart AI बोर्ड पर तुरंत खेलें</p>
           </div>
-          <div className="text-[11px] font-black text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl tabular-nums">
-            🪙 {playerProfile?.coins ?? 0} · 🏆 {playerProfile?.wins ?? 0} जीत
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`text-[10.5px] font-black px-2.5 py-1 rounded-xl border flex items-center gap-1 ${
+                wsConnected
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              <Wifi className="w-3 h-3" />
+              <span>{onlineCount} ऑनलाइन</span>
+            </span>
+            <div className="text-[11px] font-black text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl tabular-nums">
+              🪙 {playerProfile?.coins ?? 0} · 🏆 {playerProfile?.wins ?? 0} जीत
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
           {GAME_CATALOG.map((g) => (
             <div
               key={g.id}
@@ -1838,37 +2166,37 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
                 <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br ${g.accent} text-white flex items-center justify-center shrink-0 shadow-sm`}>
                   {g.icon}
                 </div>
-                <div className="min-w-0">
-                  <h4 className="text-xs sm:text-sm font-black text-slate-900 leading-tight line-clamp-2">{g.title}</h4>
-                  <p className="hidden sm:block text-[11px] text-slate-600 mt-0.5 line-clamp-1">{g.subtitle}</p>
-                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5 tabular-nums truncate">
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs sm:text-sm font-black text-slate-900 leading-snug line-clamp-2">{g.title}</h4>
+                  <p className="hidden sm:block text-[11px] text-slate-600 mt-0.5 truncate leading-snug">{g.subtitle}</p>
+                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5 tabular-nums truncate leading-snug">
                     +{g.prizeXp}XP · +{g.prizeCoins}🪙
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleCreateLiveMatch(g.id);
+                    void handleQuickMatch(g.id, false);
                   }}
-                  className={`py-2 px-2.5 rounded-xl bg-gradient-to-r ${g.accent} hover:brightness-110 text-white text-xs font-black flex items-center justify-center gap-1 cursor-pointer shadow-xs`}
+                  className={`py-2 px-2 rounded-xl bg-gradient-to-r ${g.accent} hover:brightness-110 text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer shadow-xs`}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{currentUser ? 'लाइव रूम' : 'लॉगिन कर खेलें'}</span>
+                  <Zap className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{currentUser ? 'लाइव मैच' : 'लॉगिन'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    startSoloGame(g.id);
+                    void handleQuickMatch(g.id, true);
                   }}
-                  className="py-2 px-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-2 px-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  <Bot className="w-3.5 h-3.5" />
-                  <span>सोलो प्रैक्टिस</span>
+                  <Bot className="w-3 h-3 shrink-0" />
+                  <span className="truncate">vs AI</span>
                 </button>
               </div>
             </div>
@@ -1878,12 +2206,19 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
 
       {/* Open Live Multiplayer Lobbies */}
       <div className="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-xs">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
             <Gamepad2 className="w-4 h-4 text-violet-600" />
             <span>लाइव गेम रूम्स ({openMatches.length})</span>
           </h4>
-          <span className="text-[11px] text-slate-500">रियल-टाइम सिंक</span>
+          <button
+            type="button"
+            onClick={() => handleCreateLiveMatch('whos_spy')}
+            className="text-[11px] font-black text-[#2874f0] hover:underline flex items-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>कस्टम रूम बनाएं</span>
+          </button>
         </div>
 
         {openMatches.length === 0 ? (

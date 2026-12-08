@@ -28,9 +28,16 @@ import {
   Pause,
   RotateCcw,
   RefreshCw,
+  Wifi,
+  Zap,
+  Hand,
+  UserMinus,
+  Copy,
 } from 'lucide-react';
 import {
+  DailyVoiceActivityStatus,
   Member,
+  MultiplayerGameType,
   PartyRoom,
   PartyRoomCategory,
   PartyRoomMessage,
@@ -38,10 +45,12 @@ import {
   PlayerProfile,
   VoiceSignal,
 } from '../types';
-import { ClubService, PARTY_GIFTS } from '../services/clubService';
+import { ClubService, getLocalDateKey, PARTY_GIFTS } from '../services/clubService';
 import { StorageService } from '../services/storage';
 import { AvatarWith3DFrame } from './AvatarWith3DFrame';
+import { VoiceRoomLiveGameDock } from './VoiceRoomLiveGameDock';
 import { SoundFX, startAmbientMusic, stopAmbientMusic } from '../utils/soundFx';
+import { showToast } from '../utils/appFeedback';
 import castleNightBg from '../assets/images/weplay_castle_night_1796290467262.jpg';
 import neonHeartBg from '../assets/images/weplay_neon_heart_1796290467631.jpg';
 import skyPalaceBg from '../assets/images/weplay_sky_palace_1796290466855.jpg';
@@ -50,6 +59,8 @@ import moonOceanBg from '../assets/images/weplay_moon_ocean_1796290467218.jpg';
 interface PartyRoomViewProps {
   currentUser: Member | null;
   playerProfile: PlayerProfile | null;
+  initialChannel?: { category: PartyRoomCategory; title: string } | null;
+  openCreateSignal?: number;
   onRequireLogin: () => void;
   onProfileUpdated: (profile: PlayerProfile) => void;
 }
@@ -186,7 +197,6 @@ function buildRtcConfiguration(): RTCConfiguration {
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun2.l.google.com:19302' },
     { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' },
   ];
   try {
     const cfg = StorageService.getSiteConfig();
@@ -201,9 +211,7 @@ function buildRtcConfiguration(): RTCConfiguration {
       }
       iceServers.push(turnServer);
     }
-  } catch {
-    // fallback to Google STUN servers
-  }
+  } catch {}
   return { iceServers, iceCandidatePoolSize: 6 };
 }
 
@@ -227,6 +235,8 @@ function formatCinemaTimestamp(sec: number): string {
 export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   currentUser,
   playerProfile,
+  initialChannel = null,
+  openCreateSignal = 0,
   onRequireLogin,
   onProfileUpdated,
 }) => {
@@ -234,6 +244,17 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<PartyRoomCategory | 'all'>('all');
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+
+  useEffect(() => {
+    if (openCreateSignal > 0 && currentUser) {
+      setShowCreateModal(true);
+    }
+  }, [openCreateSignal, currentUser]);
+
+  // Real-time WebSocket connectivity
+  const [wsConnected, setWsConnected] = useState(false);
+  const [voiceOnlineCount, setVoiceOnlineCount] = useState(1);
+  const wsRef = useRef<WebSocket | null>(null);
 
   // Create room form state
   const [newTitle, setNewTitle] = useState('');
@@ -252,41 +273,393 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   const [videoUrlDraft, setVideoUrlDraft] = useState('');
   const [giftTargetAccId, setGiftTargetAccId] = useState<string>('');
   const [musicMood, setMusicMood] = useState<'none' | 'chill' | 'lofi' | 'bollywood' | 'party'>('none');
+  const [hostActionSeat, setHostActionSeat] = useState<PartySeat | null>(null);
 
-  // WebRTC Voice state
+  // WebRTC Audio & Real Voice Activity state
   const [micEnabled, setMicEnabled] = useState(false);
   const [micError, setMicError] = useState('');
   const [isSpeakingLocal, setIsSpeakingLocal] = useState(false);
+  const [speakingMap, setSpeakingMap] = useState<Record<string, boolean>>({});
   const [connectedPeers, setConnectedPeers] = useState<string[]>([]);
   const [speakerVolumeOn, setSpeakerVolumeOn] = useState(true);
+  const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const makingOfferRef = useRef<Map<string, boolean>>(new Map());
   const remoteAudiosRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const analyserRafRef = useRef<number | null>(null);
+  const lastSpeakEmitRef = useRef<number>(0);
+  const lastSpeakBoolRef = useRef<boolean>(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const cinemaIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [cinemaClockSec, setCinemaClockSec] = useState(0);
-
-  useEffect(() => {
-    const unsub = ClubService.subscribeToPartyRooms((liveRooms) => {
-      setRooms(liveRooms);
-    });
-    return () => unsub();
-  }, []);
+  const autoJoinedChannelRef = useRef<string | null>(null);
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
+  const activeRoomRef = useRef<PartyRoom | null>(null);
+  activeRoomRef.current = activeRoom;
+
+  const upsertRoom = (updated: PartyRoom) => {
+    setRooms((prev) => {
+      if (!updated.isActive) return prev.filter((r) => r.id !== updated.id);
+      const exists = prev.some((r) => r.id === updated.id);
+      return exists ? prev.map((r) => (r.id === updated.id ? updated : r)) : [updated, ...prev];
+    });
+  };
+
+  // ===========================================================================
+  // WEBSOCKET CONNECTION (/ws/voice) — Signaling, Rooms, Chat, Voice Activity
+  // ===========================================================================
+  const sendWsPayload = (payload: Record<string, unknown>): boolean => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
+  };
+
+  const cleanupWebRtc = () => {
+    if (analyserRafRef.current !== null) {
+      cancelAnimationFrame(analyserRafRef.current);
+      analyserRafRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    peerConnectionsRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {}
+    });
+    peerConnectionsRef.current.clear();
+    makingOfferRef.current.clear();
+    remoteAudiosRef.current.forEach((audio) => {
+      try {
+        audio.pause();
+        audio.srcObject = null;
+      } catch {}
+    });
+    remoteAudiosRef.current.clear();
+    setConnectedPeers([]);
+    setMicEnabled(false);
+    setIsSpeakingLocal(false);
+    setSpeakingMap({});
+    setNeedsAudioUnlock(false);
+  };
+
+  const getOrCreatePeerConnection = (peerAccId: string, roomId: string, myAccId: string): RTCPeerConnection => {
+    const existing = peerConnectionsRef.current.get(peerAccId);
+    if (existing && existing.signalingState !== 'closed') {
+      return existing;
+    }
+
+    const pc = new RTCPeerConnection(buildRtcConfiguration());
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((track) => {
+        pc.addTrack(track, localStreamRef.current!);
+      });
+    } else {
+      // Listener-only: ensure transceiver exists to receive incoming voice tracks seamlessly
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch {}
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        sendWsPayload({
+          type: 'voice:signal',
+          roomId,
+          fromAccId: myAccId,
+          toAccId: peerAccId,
+          signalType: 'ice',
+          payload: JSON.stringify(event.candidate),
+        });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      const [stream] = event.streams;
+      if (!stream) return;
+      let audioEl = remoteAudiosRef.current.get(peerAccId);
+      if (!audioEl) {
+        audioEl = new Audio();
+        audioEl.autoplay = true;
+        audioEl.setAttribute('playsinline', 'true');
+        remoteAudiosRef.current.set(peerAccId, audioEl);
+      }
+      audioEl.srcObject = stream;
+      audioEl.muted = !speakerVolumeOn;
+      audioEl.play().catch(() => {
+        setNeedsAudioUnlock(true);
+      });
+      setConnectedPeers((prev) => Array.from(new Set([...prev, peerAccId])));
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setConnectedPeers((prev) => Array.from(new Set([...prev, peerAccId])));
+      } else if (
+        pc.connectionState === 'disconnected' ||
+        pc.connectionState === 'failed' ||
+        pc.connectionState === 'closed'
+      ) {
+        setConnectedPeers((prev) => prev.filter((id) => id !== peerAccId));
+      }
+    };
+
+    peerConnectionsRef.current.set(peerAccId, pc);
+    return pc;
+  };
+
+  const offerToPeer = async (peerAccId: string, roomId: string, myAccId: string) => {
+    try {
+      const pc = getOrCreatePeerConnection(peerAccId, roomId, myAccId);
+      if (makingOfferRef.current.get(peerAccId) || pc.signalingState !== 'stable') return;
+      makingOfferRef.current.set(peerAccId, true);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendWsPayload({
+        type: 'voice:signal',
+        roomId,
+        fromAccId: myAccId,
+        toAccId: peerAccId,
+        signalType: 'offer',
+        payload: JSON.stringify(pc.localDescription),
+      });
+    } catch (err) {
+      console.warn('Offer creation error:', err);
+    } finally {
+      makingOfferRef.current.set(peerAccId, false);
+    }
+  };
 
   useEffect(() => {
-    if (!activeRoomId) {
-      setMessages([]);
+    let closed = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingInterval: ReturnType<typeof setInterval> | null = null;
+
+    const loadRooms = () => {
+      fetch('/api/voice/rooms')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ok?: boolean; rooms?: PartyRoom[]; onlineCount?: number } | null) => {
+          if (!closed && data?.ok && Array.isArray(data.rooms)) {
+            setRooms(data.rooms);
+            if (typeof data.onlineCount === 'number') setVoiceOnlineCount(data.onlineCount);
+          }
+        })
+        .catch(() => {});
+    };
+    loadRooms();
+
+    const connectWs = () => {
+      if (closed || typeof WebSocket === 'undefined') return;
+      try {
+        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(`${wsProto}//${window.location.host}/ws/voice`);
+        wsRef.current = socket;
+
+        socket.onopen = () => {
+          if (closed) return;
+          setWsConnected(true);
+          if (currentUser) {
+            socket.send(
+              JSON.stringify({
+                type: 'voice:hello',
+                accId: currentUser.accId,
+                fullName: currentUser.fullName,
+                roomId: activeRoomRef.current?.id || undefined,
+              })
+            );
+          }
+          if (pingInterval) clearInterval(pingInterval);
+          pingInterval = setInterval(() => {
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify({ type: 'ping' }));
+            }
+          }, 20000);
+        };
+
+        socket.onmessage = async (event) => {
+          if (closed) return;
+          try {
+            const data = JSON.parse(event.data) as {
+              type?: string;
+              rooms?: PartyRoom[];
+              room?: PartyRoom;
+              roomId?: string;
+              messages?: PartyRoomMessage[];
+              message?: PartyRoomMessage;
+              signal?: VoiceSignal;
+              status?: DailyVoiceActivityStatus;
+              accId?: string;
+              isSpeaking?: boolean;
+              onlineCount?: number;
+            };
+
+            if (typeof data.onlineCount === 'number') {
+              setVoiceOnlineCount(data.onlineCount);
+            }
+
+            if (data.type === 'rooms:sync' && Array.isArray(data.rooms)) {
+              setRooms(data.rooms);
+            } else if (data.type === 'room:update' && data.room) {
+              upsertRoom(data.room);
+            } else if (data.type === 'room:messages' && Array.isArray(data.messages)) {
+              setMessages(data.messages);
+            } else if (data.type === 'room:message' && data.message && data.roomId === activeRoomRef.current?.id) {
+              const incoming = data.message;
+              setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev.slice(-79), incoming]));
+            } else if (data.type === 'voice:daily-activity' && data.status) {
+              try {
+                window.dispatchEvent(new CustomEvent('acc:voice-activity-updated', { detail: data.status }));
+              } catch {}
+            } else if (data.type === 'voice:speaking' && data.accId && data.roomId === activeRoomRef.current?.id) {
+              setSpeakingMap((prev) => ({ ...prev, [data.accId!]: Boolean(data.isSpeaking) }));
+            } else if (data.type === 'voice:signal' && data.signal && currentUser) {
+              const sig = data.signal;
+              const myAccId = currentUser.accId;
+              if (sig.roomId !== activeRoomRef.current?.id || sig.fromAccId === myAccId) return;
+
+              if (sig.type === 'peer-ready') {
+                // If we have an active mic OR we have higher ID, initiate WebRTC mesh!
+                if (localStreamRef.current || myAccId > sig.fromAccId) {
+                  void offerToPeer(sig.fromAccId, sig.roomId, myAccId);
+                }
+                return;
+              }
+
+              const pc = getOrCreatePeerConnection(sig.fromAccId, sig.roomId, myAccId);
+              const polite = myAccId < sig.fromAccId;
+
+              if (sig.type === 'offer') {
+                const offerCollision = makingOfferRef.current.get(sig.fromAccId) || pc.signalingState !== 'stable';
+                if (offerCollision && !polite) {
+                  return; // Ignore impolite colliding offer
+                }
+                const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
+                if (offerCollision && polite) {
+                  await pc.setLocalDescription({ type: 'rollback' });
+                }
+                await pc.setRemoteDescription(new RTCSessionDescription(desc));
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                sendWsPayload({
+                  type: 'voice:signal',
+                  roomId: sig.roomId,
+                  fromAccId: myAccId,
+                  toAccId: sig.fromAccId,
+                  signalType: 'answer',
+                  payload: JSON.stringify(pc.localDescription),
+                });
+              } else if (sig.type === 'answer') {
+                const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
+                if (pc.signalingState === 'have-local-offer') {
+                  await pc.setRemoteDescription(new RTCSessionDescription(desc));
+                }
+              } else if (sig.type === 'ice') {
+                const candidate = JSON.parse(sig.payload) as RTCIceCandidateInit;
+                await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+              }
+            }
+          } catch {}
+        };
+
+        socket.onclose = () => {
+          if (closed) return;
+          setWsConnected(false);
+          wsRef.current = null;
+          reconnectTimer = setTimeout(connectWs, 2500);
+        };
+
+        socket.onerror = () => {
+          socket.close();
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connectWs();
+    const poll = setInterval(() => {
+      if (wsRef.current?.readyState !== WebSocket.OPEN) {
+        loadRooms();
+      }
+    }, 10000);
+
+    return () => {
+      closed = true;
+      clearInterval(poll);
+      if (pingInterval) clearInterval(pingInterval);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [currentUser?.accId]);
+
+  useEffect(() => {
+    if (!activeRoomId || !currentUser) {
+      try {
+        window.dispatchEvent(new CustomEvent('acc:voice-room-presence', { detail: { active: false, roomId: null } }));
+      } catch {}
       return;
     }
-    const unsub = ClubService.subscribeToPartyMessages(activeRoomId, (msgs) => {
-      setMessages(msgs);
+
+    const joinedAtMs = Date.now();
+    let lastHeartbeatAtMs = joinedAtMs;
+    const todayKey = getLocalDateKey();
+
+    try {
+      window.dispatchEvent(
+        new CustomEvent('acc:voice-room-presence', { detail: { active: true, roomId: activeRoomId } })
+      );
+    } catch {}
+
+    sendWsPayload({
+      type: 'voice:join-room',
+      roomId: activeRoomId,
+      accId: currentUser.accId,
+      fullName: currentUser.fullName,
+      dateKey: todayKey,
     });
-    return () => unsub();
-  }, [activeRoomId]);
+    fetch(`/api/voice/rooms/${encodeURIComponent(activeRoomId)}/messages`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { ok?: boolean; messages?: PartyRoomMessage[] } | null) => {
+        if (d?.ok && Array.isArray(d.messages)) setMessages(d.messages);
+      })
+      .catch(() => {});
+
+    const hbTimer = setInterval(() => {
+      const now = Date.now();
+      const deltaSec = Math.max(1, Math.min(30, Math.round((now - lastHeartbeatAtMs) / 1000)));
+      lastHeartbeatAtMs = now;
+      void ClubService.recordDailyVoiceHeartbeat(currentUser.accId, activeRoomId, deltaSec);
+      sendWsPayload({
+        type: 'voice:heartbeat',
+        roomId: activeRoomId,
+        dateKey: getLocalDateKey(),
+        deltaSeconds: deltaSec,
+      });
+    }, 15000);
+
+    return () => {
+      clearInterval(hbTimer);
+      const remainingSec = Math.round((Date.now() - lastHeartbeatAtMs) / 1000);
+      if (remainingSec >= 2) {
+        void ClubService.recordDailyVoiceHeartbeat(
+          currentUser.accId,
+          activeRoomId,
+          Math.min(30, remainingSec)
+        );
+      }
+      sendWsPayload({ type: 'voice:leave-room', roomId: activeRoomId, dateKey: getLocalDateKey() });
+      try {
+        window.dispatchEvent(new CustomEvent('acc:voice-room-presence', { detail: { active: false, roomId: null } }));
+      } catch {}
+    };
+  }, [activeRoomId, currentUser?.accId]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -308,6 +681,28 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     return () => stopAmbientMusic();
   }, [activeRoom?.id, activeRoom?.activeMusicMood, speakerVolumeOn]);
 
+  useEffect(() => {
+    remoteAudiosRef.current.forEach((audio) => {
+      audio.muted = !speakerVolumeOn;
+    });
+  }, [speakerVolumeOn]);
+
+  useEffect(() => {
+    return () => {
+      cleanupWebRtc();
+      stopAmbientMusic();
+    };
+  }, []);
+
+  // Auto-join quick channel when opened from a Home featured Voice Room card
+  useEffect(() => {
+    if (!initialChannel || !currentUser || activeRoomId) return;
+    const key = `${initialChannel.category}:${initialChannel.title}`;
+    if (autoJoinedChannelRef.current === key) return;
+    autoJoinedChannelRef.current = key;
+    void handleQuickJoinVoiceRoom(initialChannel.category, initialChannel.title);
+  }, [initialChannel?.title, currentUser?.accId]);
+
   const postCinemaCommand = (func: 'playVideo' | 'pauseVideo' | 'seekTo', args: unknown[] = []) => {
     const iframe = cinemaIframeRef.current;
     if (!iframe || !iframe.contentWindow) return;
@@ -316,9 +711,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         JSON.stringify({ event: 'command', func, args }),
         'https://www.youtube.com'
       );
-    } catch {
-      // ignore cross-origin postMessage fallback
-    }
+    } catch {}
   };
 
   useEffect(() => {
@@ -329,11 +722,9 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     const syncedSec = computeSyncedCinemaSeconds(activeRoom);
     setCinemaClockSec(syncedSec);
     postCinemaCommand('seekTo', [syncedSec, true]);
-    if (activeRoom.cinemaPlaying) {
-      postCinemaCommand('playVideo');
-    } else {
-      postCinemaCommand('pauseVideo');
-    }
+    if (activeRoom.cinemaPlaying) postCinemaCommand('playVideo');
+    else postCinemaCommand('pauseVideo');
+
     if (!activeRoom.cinemaPlaying) return;
     const timer = setInterval(() => {
       setCinemaClockSec(computeSyncedCinemaSeconds(activeRoom));
@@ -348,166 +739,28 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     activeRoom?.cinemaUpdatedAt,
   ]);
 
-  const cleanupWebRtc = () => {
-    if (analyserRafRef.current !== null) {
-      cancelAnimationFrame(analyserRafRef.current);
-      analyserRafRef.current = null;
-    }
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    peerConnectionsRef.current.forEach((pc) => {
-      try {
-        pc.close();
-      } catch {}
-    });
-    peerConnectionsRef.current.clear();
-    remoteAudiosRef.current.forEach((audio) => {
-      try {
-        audio.pause();
-        audio.srcObject = null;
-      } catch {}
-    });
-    remoteAudiosRef.current.clear();
-    setConnectedPeers([]);
-    setMicEnabled(false);
-    setIsSpeakingLocal(false);
-  };
-
-  useEffect(() => {
-    return () => {
-      cleanupWebRtc();
-      stopAmbientMusic();
-    };
-  }, []);
-
-  const getOrCreatePeerConnection = (peerAccId: string, roomId: string, myAccId: string): RTCPeerConnection => {
-    const existing = peerConnectionsRef.current.get(peerAccId);
-    if (existing && existing.signalingState !== 'closed') {
-      return existing;
-    }
-
-    const pc = new RTCPeerConnection(buildRtcConfiguration());
-
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => {
-        pc.addTrack(track, localStreamRef.current!);
-      });
-    }
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        const sig: VoiceSignal = {
-          id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          roomId,
-          fromAccId: myAccId,
-          toAccId: peerAccId,
-          type: 'ice',
-          payload: JSON.stringify(event.candidate),
-          createdAt: new Date().toISOString(),
-        };
-        ClubService.sendVoiceSignal(sig);
-      }
-    };
-
-    pc.ontrack = (event) => {
-      const [stream] = event.streams;
-      if (!stream) return;
-      let audioEl = remoteAudiosRef.current.get(peerAccId);
-      if (!audioEl) {
-        audioEl = new Audio();
-        audioEl.autoplay = true;
-        audioEl.setAttribute('playsinline', 'true');
-        remoteAudiosRef.current.set(peerAccId, audioEl);
-      }
-      audioEl.srcObject = stream;
-      audioEl.muted = !speakerVolumeOn;
-      audioEl.play().catch(() => {});
-      setConnectedPeers(Array.from(peerConnectionsRef.current.keys()));
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        setConnectedPeers((prev) => Array.from(new Set([...prev, peerAccId])));
-      } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        setConnectedPeers((prev) => prev.filter((id) => id !== peerAccId));
-      }
-    };
-
-    peerConnectionsRef.current.set(peerAccId, pc);
-    return pc;
-  };
-
-  useEffect(() => {
-    if (!activeRoomId || !currentUser) return;
-    const myAccId = currentUser.accId;
-
-    const unsub = ClubService.subscribeToVoiceSignals(activeRoomId, myAccId, async (sig) => {
-      try {
-        const pc = getOrCreatePeerConnection(sig.fromAccId, activeRoomId, myAccId);
-        if (sig.type === 'offer') {
-          const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
-          await pc.setRemoteDescription(new RTCSessionDescription(desc));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await ClubService.sendVoiceSignal({
-            id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            roomId: activeRoomId,
-            fromAccId: myAccId,
-            toAccId: sig.fromAccId,
-            type: 'answer',
-            payload: JSON.stringify(answer),
-            createdAt: new Date().toISOString(),
-          });
-        } else if (sig.type === 'answer') {
-          const desc = JSON.parse(sig.payload) as RTCSessionDescriptionInit;
-          if (pc.signalingState === 'have-local-offer') {
-            await pc.setRemoteDescription(new RTCSessionDescription(desc));
-          }
-        } else if (sig.type === 'ice') {
-          const candidate = JSON.parse(sig.payload) as RTCIceCandidateInit;
-          await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
-        }
-      } catch (err) {
-        console.warn('Voice signal handling error:', err);
-      }
-    });
-
-    return () => unsub();
-  }, [activeRoomId, currentUser?.accId]);
-
-  useEffect(() => {
-    remoteAudiosRef.current.forEach((audio) => {
-      audio.muted = !speakerVolumeOn;
-    });
-  }, [speakerVolumeOn]);
-
   const initiateVoiceMeshWithPeers = async (room: PartyRoom) => {
     if (!currentUser) return;
     const myAccId = currentUser.accId;
-    const otherPeers = room.seats
-      .map((s) => s.accId)
-      .filter((id): id is string => Boolean(id && id !== myAccId));
-
-    for (const peerId of otherPeers) {
-      try {
-        const pc = getOrCreatePeerConnection(peerId, room.id, myAccId);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        await ClubService.sendVoiceSignal({
-          id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          roomId: room.id,
-          fromAccId: myAccId,
-          toAccId: peerId,
-          type: 'offer',
-          payload: JSON.stringify(offer),
-          createdAt: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.warn('Offer creation error:', err);
-      }
+    const peerIds = new Set<string>();
+    room.seats.forEach((s) => {
+      if (s.accId && s.accId !== myAccId) peerIds.add(s.accId);
+    });
+    room.listeners.forEach((l) => {
+      if (l.accId && l.accId !== myAccId) peerIds.add(l.accId);
+    });
+    for (const peerId of peerIds) {
+      await offerToPeer(peerId, room.id, myAccId);
     }
+  };
+
+  const handleUnlockAudioPlayback = () => {
+    remoteAudiosRef.current.forEach((audio) => {
+      audio.muted = !speakerVolumeOn;
+      audio.play().catch(() => {});
+    });
+    setNeedsAudioUnlock(false);
+    SoundFX.tap();
   };
 
   const toggleRealMicrophone = async () => {
@@ -531,17 +784,24 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       }
       setMicEnabled(false);
       setIsSpeakingLocal(false);
+      sendWsPayload({ type: 'voice:speaking', roomId: activeRoom.id, accId: currentUser.accId, isSpeaking: false });
 
-      const nextSeats = activeRoom.seats.map((s) =>
-        s.accId === currentUser.accId ? { ...s, isMuted: true, isSpeaking: false } : s
-      );
-      await ClubService.savePartyRoom({ ...activeRoom, seats: nextSeats });
+      await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accId: currentUser.accId, action: 'mute', isMuted: true }),
+      })
+        .then((r) => r.json())
+        .then((d: { ok?: boolean; room?: PartyRoom }) => {
+          if (d?.ok && d.room) upsertRoom(d.room);
+        })
+        .catch(() => {});
       return;
     }
 
     try {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        setMicError('इस ब्राउज़र में लाइव माइक समर्थित नहीं है, आप चैट और सुनने मोड का उपयोग कर सकते हैं।');
+        setMicError('इस ब्राउज़र में लाइव माइक समर्थित नहीं है, आप सुनने और चैट मोड का उपयोग कर सकते हैं।');
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -554,38 +814,111 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       peerConnectionsRef.current.forEach((pc) => {
         const senders = pc.getSenders();
         stream.getAudioTracks().forEach((track) => {
-          if (!senders.find((s) => s.track?.kind === 'audio')) {
+          const audioSender = senders.find((s) => s.track?.kind === 'audio' || s.track === null);
+          if (audioSender) {
+            void audioSender.replaceTrack(track);
+          } else {
             pc.addTrack(track, stream);
           }
         });
       });
 
       try {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         source.connect(analyser);
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        const roomIdSnap = activeRoom.id;
+        const myIdSnap = currentUser.accId;
+
         const checkLevel = () => {
           if (!localStreamRef.current) return;
           analyser.getByteFrequencyData(dataArray);
           const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
-          setIsSpeakingLocal(avg > 18);
+          const talking = avg > 14;
+          setIsSpeakingLocal(talking);
+
+          const now = Date.now();
+          if (talking !== lastSpeakBoolRef.current || now - lastSpeakEmitRef.current > 240) {
+            lastSpeakBoolRef.current = talking;
+            lastSpeakEmitRef.current = now;
+            sendWsPayload({
+              type: 'voice:speaking',
+              roomId: roomIdSnap,
+              accId: myIdSnap,
+              isSpeaking: talking,
+            });
+          }
           analyserRafRef.current = requestAnimationFrame(checkLevel);
         };
         checkLevel();
       } catch {}
 
-      const nextSeats = activeRoom.seats.map((s) =>
-        s.accId === currentUser.accId ? { ...s, isMuted: false } : s
-      );
-      await ClubService.savePartyRoom({ ...activeRoom, seats: nextSeats });
+      await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accId: currentUser.accId, action: 'mute', isMuted: false }),
+      })
+        .then((r) => r.json())
+        .then((d: { ok?: boolean; room?: PartyRoom }) => {
+          if (d?.ok && d.room) upsertRoom(d.room);
+        })
+        .catch(() => {});
+
       await initiateVoiceMeshWithPeers(activeRoom);
     } catch {
-      setMicError('माइक की अनुमति नहीं मिली — आप सुनने (Listener) और चैट मोड में जुड़े हैं।');
+      setMicError('माइक की अनुमति नहीं मिली — आप Listener और चैट मोड में जुड़े हैं।');
       setMicEnabled(false);
+    }
+  };
+
+  const handleQuickJoinVoiceRoom = async (category: PartyRoomCategory = 'party', preferredTitle = '') => {
+    if (!currentUser) {
+      onRequireLogin();
+      return;
+    }
+    try {
+      const res = await fetch('/api/voice/quick-join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          avatarFrame: currentUser.avatarFrame || 'acc_medallion',
+          category,
+          preferredTitle,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        room?: PartyRoom;
+        createdNew?: boolean;
+        messages?: PartyRoomMessage[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.room) {
+        showToast(data.error || 'लाइव वॉइस रूम शुरू नहीं हो सका।', 'error');
+        return;
+      }
+      upsertRoom(data.room);
+      if (Array.isArray(data.messages)) setMessages(data.messages);
+      setActiveRoomId(data.room.id);
+      SoundFX.roomJoin();
+      if (data.createdNew) {
+        const { profile } = await ClubService.awardXpAndCoins(currentUser, 30, 10, { voiceMinutes: 1 }, 'voice_host');
+        onProfileUpdated(profile);
+        showToast('🎙️ नया लाइव वॉइस रूम तैयार है! (+30 XP)', 'success');
+      } else {
+        showToast(`🎙️ लाइव रूम "${data.room.title}" में जुड़े!`, 'success');
+      }
+    } catch {
+      showToast('वॉइस सर्वर से कनेक्ट नहीं हो सका।', 'error');
     }
   };
 
@@ -598,74 +931,43 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     if (!newTitle.trim()) return;
     setCreating(true);
     try {
-      const roomId = `room_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const myLevel = playerProfile?.level || 1;
       const wp = ROOM_WALLPAPERS.find((w) => w.id === newWallpaperId) || ROOM_WALLPAPERS[0];
-      const seats: PartySeat[] = Array.from({ length: 8 }, (_, idx) =>
-        idx === 0
-          ? {
-              seatIndex: 0,
-              accId: currentUser.accId,
-              fullName: currentUser.fullName,
-              avatarUrl: currentUser.avatarUrl || null,
-              avatarFrame: currentUser.avatarFrame || 'acc_medallion',
-              level: myLevel,
-              isMuted: true,
-              joinedAt: new Date().toISOString(),
-            }
-          : {
-              seatIndex: idx,
-              accId: null,
-              fullName: null,
-              avatarUrl: null,
-              isMuted: true,
-            }
-      );
-
-      const room: PartyRoom = {
-        id: roomId,
-        title: newTitle.trim().slice(0, 100),
-        topic: (newTopic.trim() || 'दोस्ती, गेमिंग, म्यूज़िक और लाइव वॉइस पार्टी').slice(0, 200),
-        category: newCategory,
-        hostAccId: currentUser.accId,
-        hostName: currentUser.fullName,
-        hostAvatar: currentUser.avatarUrl || '',
-        themeGradient: wp.gradient,
-        wallpaperId: wp.id,
-        roomMode: newRoomMode,
-        cinemaVideoUrl: '',
-        seats,
-        listeners: [
-          { accId: currentUser.accId, fullName: currentUser.fullName, level: myLevel, joinedAt: new Date().toISOString() },
-        ],
-        isActive: true,
-        isLocked: false,
-        activeMusicMood: 'none',
-        totalGiftsCoins: 0,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+      const res = await fetch('/api/voice/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          avatarFrame: currentUser.avatarFrame || 'acc_medallion',
+          title: newTitle.trim(),
+          topic: newTopic.trim() || 'दोस्ती, गेमिंग, म्यूज़िक और लाइव वॉइस पार्टी',
+          category: newCategory,
+          wallpaperId: wp.id,
+          themeGradient: wp.gradient,
+          roomMode: newRoomMode,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        room?: PartyRoom;
+        messages?: PartyRoomMessage[];
+        error?: string;
       };
-
-      const saved = await ClubService.savePartyRoom(room);
-      if (saved) {
-        await ClubService.sendPartyMessage({
-          id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          roomId,
-          senderAccId: currentUser.accId,
-          senderName: currentUser.fullName,
-          senderLevel: myLevel,
-          type: 'system',
-          text: `${currentUser.fullName} ने "${wp.label}" थीम के साथ नया पार्टी रूम शुरू किया! (+30 XP)`,
-          timestamp: new Date().toISOString(),
-        });
-        const { profile } = await ClubService.awardXpAndCoins(currentUser, 30, 10, { voiceMinutes: 1 }, 'voice_host');
-        onProfileUpdated(profile);
-        setShowCreateModal(false);
-        setNewTitle('');
-        setNewTopic('');
-        setActiveRoomId(roomId);
-        SoundFX.win();
+      if (!res.ok || !data.ok || !data.room) {
+        showToast(data.error || 'रूम नहीं बन सका।', 'error');
+        return;
       }
+      upsertRoom(data.room);
+      if (Array.isArray(data.messages)) setMessages(data.messages);
+      const { profile } = await ClubService.awardXpAndCoins(currentUser, 30, 10, { voiceMinutes: 1 }, 'voice_host');
+      onProfileUpdated(profile);
+      setShowCreateModal(false);
+      setNewTitle('');
+      setNewTopic('');
+      setActiveRoomId(data.room.id);
+      SoundFX.roomJoin();
     } finally {
       setCreating(false);
     }
@@ -673,27 +975,25 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
   const handleJoinRoom = async (room: PartyRoom) => {
     setActiveRoomId(room.id);
-    SoundFX.tap();
+    SoundFX.roomJoin();
     if (!currentUser) return;
-    const myLevel = playerProfile?.level || 1;
-    const alreadyListener = room.listeners.some((l) => l.accId === currentUser.accId);
-    if (!alreadyListener) {
-      const nextListeners = [
-        ...room.listeners.slice(-98),
-        { accId: currentUser.accId, fullName: currentUser.fullName, level: myLevel, joinedAt: new Date().toISOString() },
-      ];
-      await ClubService.savePartyRoom({ ...room, listeners: nextListeners });
-      await ClubService.sendPartyMessage({
-        id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        roomId: room.id,
-        senderAccId: currentUser.accId,
-        senderName: currentUser.fullName,
-        senderLevel: myLevel,
-        type: 'system',
-        text: `${currentUser.fullName} रूम में शामिल हुए`,
-        timestamp: new Date().toISOString(),
+    try {
+      const res = await fetch(`/api/voice/rooms/${encodeURIComponent(room.id)}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+        }),
       });
-    }
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom; messages?: PartyRoomMessage[] };
+      if (res.ok && data.ok && data.room) {
+        upsertRoom(data.room);
+        if (Array.isArray(data.messages)) setMessages(data.messages);
+        void initiateVoiceMeshWithPeers(data.room);
+      }
+    } catch {}
   };
 
   const handleLeaveRoom = async () => {
@@ -701,12 +1001,13 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     stopAmbientMusic();
     setShowThemePicker(false);
     setShowGiftTray(false);
+    setHostActionSeat(null);
     if (activeRoom && currentUser) {
-      const nextSeats = activeRoom.seats.map((s) =>
-        s.accId === currentUser.accId ? { seatIndex: s.seatIndex, accId: null, fullName: null, avatarUrl: null, isMuted: true } : s
-      );
-      const nextListeners = activeRoom.listeners.filter((l) => l.accId !== currentUser.accId);
-      await ClubService.savePartyRoom({ ...activeRoom, seats: nextSeats, listeners: nextListeners });
+      fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/leave`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accId: currentUser.accId }),
+      }).catch(() => {});
     }
     setActiveRoomId(null);
   };
@@ -716,51 +1017,115 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       onRequireLogin();
       return;
     }
+
+    // Leaving my own seat
     if (seat.accId === currentUser.accId) {
       if (micEnabled) await toggleRealMicrophone();
-      const nextSeats = activeRoom.seats.map((s) =>
-        s.seatIndex === seat.seatIndex
-          ? { seatIndex: s.seatIndex, accId: null, fullName: null, avatarUrl: null, isMuted: true }
-          : s
-      );
-      await ClubService.savePartyRoom({ ...activeRoom, seats: nextSeats });
+      const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accId: currentUser.accId, action: 'leave' }),
+      });
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+      if (res.ok && data.ok && data.room) upsertRoom(data.room);
       SoundFX.tap();
       return;
     }
 
+    // Clicking someone else's occupied seat
     if (seat.accId) {
-      setGiftTargetAccId(seat.accId);
-      setShowGiftTray(true);
-      return;
-    }
-
-    if (activeRoom.isLocked && activeRoom.hostAccId !== currentUser.accId) {
-      setMicError('होस्ट ने माइक सीट्स लॉक की हुई हैं।');
-      return;
-    }
-
-    const myLevel = playerProfile?.level || 1;
-    const nextSeats = activeRoom.seats.map((s) => {
-      if (s.accId === currentUser.accId) {
-        return { seatIndex: s.seatIndex, accId: null, fullName: null, avatarUrl: null, isMuted: true };
+      if (currentUser.accId === activeRoom.hostAccId) {
+        setHostActionSeat(seat);
+      } else {
+        setGiftTargetAccId(seat.accId);
+        setShowGiftTray(true);
       }
-      if (s.seatIndex === seat.seatIndex) {
-        return {
-          seatIndex: s.seatIndex,
+      return;
+    }
+
+    // Empty seat clicked
+    if (activeRoom.isLocked && activeRoom.hostAccId !== currentUser.accId) {
+      const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           accId: currentUser.accId,
           fullName: currentUser.fullName,
-          avatarUrl: currentUser.avatarUrl || null,
-          avatarFrame: currentUser.avatarFrame || 'acc_medallion',
-          level: myLevel,
-          isMuted: !micEnabled,
-          joinedAt: new Date().toISOString(),
-        };
-      }
-      return s;
+          action: 'request_mic',
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+      if (res.ok && data.ok && data.room) upsertRoom(data.room);
+      showToast('✋ होस्ट को माइक रिक्वेस्ट भेज दी गई!', 'info');
+      return;
+    }
+
+    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        avatarUrl: currentUser.avatarUrl || null,
+        avatarFrame: currentUser.avatarFrame || 'acc_medallion',
+        action: 'take',
+        seatIndex: seat.seatIndex,
+        isMuted: !micEnabled,
+      }),
     });
-    await ClubService.savePartyRoom({ ...activeRoom, seats: nextSeats });
+    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom; error?: string };
+    if (!res.ok || !data.ok || !data.room) {
+      setMicError(data.error || 'सीट नहीं ली जा सकी।');
+      return;
+    }
+    upsertRoom(data.room);
     SoundFX.tap();
-    await initiateVoiceMeshWithPeers({ ...activeRoom, seats: nextSeats });
+    await initiateVoiceMeshWithPeers(data.room);
+  };
+
+  const handleHostSeatAction = async (
+    action: 'mute' | 'kick' | 'gift',
+    targetSeat: PartySeat
+  ) => {
+    if (!currentUser || !activeRoom || !targetSeat.accId) return;
+    if (action === 'gift') {
+      setGiftTargetAccId(targetSeat.accId);
+      setShowGiftTray(true);
+      setHostActionSeat(null);
+      return;
+    }
+    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        action,
+        targetAccId: targetSeat.accId,
+        isMuted: !targetSeat.isMuted,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    setHostActionSeat(null);
+    SoundFX.tap();
+  };
+
+  const handleApproveMicRequest = async (reqUser: { accId: string; fullName: string }) => {
+    if (!currentUser || !activeRoom) return;
+    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/seat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        action: 'take',
+        targetAccId: reqUser.accId,
+        isMuted: true,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    SoundFX.tap();
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -772,17 +1137,31 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     if (!chatInput.trim()) return;
     const text = chatInput.trim();
     setChatInput('');
-    await ClubService.sendPartyMessage({
-      id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      roomId: activeRoom.id,
-      senderAccId: currentUser.accId,
-      senderName: currentUser.fullName,
-      senderLevel: playerProfile?.level || 1,
-      type: 'chat',
-      text,
-      timestamp: new Date().toISOString(),
-    });
     SoundFX.tap();
+    if (
+      sendWsPayload({
+        type: 'voice:chat',
+        roomId: activeRoom.id,
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        msgType: 'chat',
+        text,
+      })
+    ) {
+      return;
+    }
+    await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        type: 'chat',
+        text,
+      }),
+    }).catch(() => {});
   };
 
   const handleSendReaction = async (emoji: string) => {
@@ -791,16 +1170,30 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
       return;
     }
     SoundFX.tap();
-    await ClubService.sendPartyMessage({
-      id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      roomId: activeRoom.id,
-      senderAccId: currentUser.accId,
-      senderName: currentUser.fullName,
-      senderLevel: playerProfile?.level || 1,
-      type: 'reaction',
-      text: emoji,
-      timestamp: new Date().toISOString(),
-    });
+    if (
+      sendWsPayload({
+        type: 'voice:chat',
+        roomId: activeRoom.id,
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        msgType: 'reaction',
+        text: emoji,
+      })
+    ) {
+      return;
+    }
+    await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        type: 'reaction',
+        text: emoji,
+      }),
+    }).catch(() => {});
   };
 
   const handleSendGift = async (gift: typeof PARTY_GIFTS[number]) => {
@@ -810,7 +1203,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     }
     const currentCoins = playerProfile?.coins || 0;
     if (currentCoins < gift.coins) {
-      setMicError(`आपके पास पर्याप्त कॉइन्स नहीं हैं (ज़रूरत: ${gift.coins} 🪙, आपके पास: ${currentCoins} 🪙)। गेम जीतकर या डेली चेक-इन से कॉइन्स कमाएं!`);
+      setMicError(`आपके पास पर्याप्त कॉइन्स नहीं हैं (ज़रूरत: ${gift.coins} 🪙, आपके पास: ${currentCoins} 🪙)।`);
       return;
     }
 
@@ -833,28 +1226,30 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     onProfileUpdated(profile);
 
     if (targetAccId && targetAccId !== currentUser.accId) {
-      await ClubService.creditOtherPlayerGift(targetAccId, targetName, Math.round(gift.xp * 0.5), Math.round(gift.coins * 0.4));
+      void ClubService.creditOtherPlayerGift(
+        targetAccId,
+        targetName,
+        Math.round(gift.xp * 0.5),
+        Math.round(gift.coins * 0.4)
+      );
     }
 
-    await ClubService.savePartyRoom({
-      ...activeRoom,
-      totalGiftsCoins: (activeRoom.totalGiftsCoins || 0) + gift.coins,
+    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/gift`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: profile.level,
+        giftName: gift.name,
+        giftEmoji: gift.emoji,
+        giftCoins: gift.coins,
+        targetAccId,
+        targetName,
+      }),
     });
-
-    await ClubService.sendPartyMessage({
-      id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      roomId: activeRoom.id,
-      senderAccId: currentUser.accId,
-      senderName: currentUser.fullName,
-      senderLevel: profile.level,
-      type: 'gift',
-      text: `${currentUser.fullName} ने ${targetName} को ${gift.emoji} ${gift.name} गिफ्ट भेजा!`,
-      giftName: gift.name,
-      giftEmoji: gift.emoji,
-      giftCoins: gift.coins,
-      targetAccId,
-      timestamp: new Date().toISOString(),
-    });
+    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+    if (res.ok && data.ok && data.room) upsertRoom(data.room);
 
     SoundFX.gift();
     try {
@@ -863,42 +1258,29 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     setShowGiftTray(false);
   };
 
+  const updateRoomSettings = async (patch: Partial<PartyRoom>) => {
+    if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
+    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accId: currentUser.accId, patch }),
+    });
+    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+  };
+
   const handleChangeMusicMood = async (mood: 'none' | 'chill' | 'lofi' | 'bollywood' | 'party') => {
     setMusicMood(mood);
     if (speakerVolumeOn && mood !== 'none') startAmbientMusic(mood);
     else stopAmbientMusic();
-
-    if (activeRoom && currentUser && activeRoom.hostAccId === currentUser.accId) {
-      await ClubService.savePartyRoom({ ...activeRoom, activeMusicMood: mood });
-    }
+    await updateRoomSettings({ activeMusicMood: mood });
   };
 
   const handleUpdateRoomTheme = async (wallpaperId: string, mode?: 'stage' | 'heart' | 'celebration' | 'cinema') => {
     if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
     const wp = ROOM_WALLPAPERS.find((w) => w.id === wallpaperId) || ROOM_WALLPAPERS[0];
     const nextMode = mode || activeRoom.roomMode || wp.defaultMode;
-    await ClubService.savePartyRoom({
-      ...activeRoom,
-      wallpaperId: wp.id,
-      themeGradient: wp.gradient,
-      roomMode: nextMode,
-    });
-    await ClubService.sendPartyMessage({
-      id: `pmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      roomId: activeRoom.id,
-      senderAccId: currentUser.accId,
-      senderName: currentUser.fullName,
-      senderLevel: playerProfile?.level || 1,
-      type: 'system',
-      text: `🎨 होस्ट ने रूम वॉलपेपर बदलकर "${wp.label}" किया`,
-      timestamp: new Date().toISOString(),
-    });
-    SoundFX.tap();
-  };
-
-  const handleUpdateRoomMode = async (mode: 'stage' | 'heart' | 'celebration' | 'cinema') => {
-    if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
-    await ClubService.savePartyRoom({ ...activeRoom, roomMode: mode });
+    await updateRoomSettings({ wallpaperId: wp.id, themeGradient: wp.gradient, roomMode: nextMode });
     SoundFX.tap();
   };
 
@@ -906,11 +1288,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
     const embed = extractYouTubeEmbedUrl(rawUrl);
     if (rawUrl.trim() && !embed) {
-      setMicError('कृपया मान्य YouTube वीडियो लिंक (youtube.com या youtu.be) डालें।');
+      setMicError('कृपया मान्य YouTube वीडियो लिंक डालें।');
       return;
     }
-    await ClubService.savePartyRoom({
-      ...activeRoom,
+    await updateRoomSettings({
       roomMode: 'cinema',
       cinemaVideoUrl: rawUrl.trim(),
       cinemaPlaying: true,
@@ -926,8 +1307,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
     const targetSec =
       nextSeconds !== undefined ? Math.max(0, Math.round(nextSeconds)) : computeSyncedCinemaSeconds(activeRoom);
-    await ClubService.savePartyRoom({
-      ...activeRoom,
+    await updateRoomSettings({
       roomMode: 'cinema',
       cinemaPlaying: playing,
       cinemaSeconds: targetSec,
@@ -938,36 +1318,48 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
     SoundFX.tap();
   };
 
-  const handleToggleRoomLock = async () => {
-    if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
-    await ClubService.savePartyRoom({ ...activeRoom, isLocked: !activeRoom.isLocked });
-  };
-
   const handleCloseRoom = async () => {
     if (!activeRoom || !currentUser || activeRoom.hostAccId !== currentUser.accId) return;
     cleanupWebRtc();
     stopAmbientMusic();
-    await ClubService.savePartyRoom({ ...activeRoom, isActive: false });
+    await updateRoomSettings({ isActive: false });
     setActiveRoomId(null);
   };
 
-  const staleCutoffMs = Date.now() - 24 * 3600 * 1000;
+  const handleLaunchRoomGame = async (gameType: MultiplayerGameType | null, withBot = false) => {
+    if (!activeRoom || !currentUser) return;
+    const res = await fetch(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/game`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        avatarUrl: currentUser.avatarUrl || '',
+        gameType,
+        withBot,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; room?: PartyRoom };
+    if (res.ok && data.ok && data.room) upsertRoom(data.room);
+    SoundFX.tap();
+  };
+
   const filteredRooms = rooms.filter((r) => {
+    if (!r.isActive) return false;
     if (categoryFilter !== 'all' && r.category !== categoryFilter) return false;
-    const ts = Date.parse(r.updatedAt || r.createdAt || '');
-    const occupied = (r.seats || []).filter((s) => Boolean(s.accId)).length;
-    if (Number.isFinite(ts) && ts < staleCutoffMs && occupied === 0 && (r.listeners || []).length === 0) {
-      return false;
-    }
     return true;
   });
+
   const mySeat = activeRoom?.seats.find((s) => s.accId && currentUser && s.accId === currentUser.accId);
 
   const renderSeatTile = (seat: PartySeat, compact = false, isTopCrown = false) => {
     if (!activeRoom) return null;
     const isMe = Boolean(currentUser && seat.accId === currentUser.accId);
     const isHostSeat = seat.accId === activeRoom.hostAccId || seat.seatIndex === 0;
-    const isSpeaking = isMe ? isSpeakingLocal && micEnabled : Boolean(seat.accId && !seat.isMuted);
+    const isSpeaking = isMe
+      ? isSpeakingLocal && micEnabled
+      : Boolean(seat.accId && !seat.isMuted && speakingMap[seat.accId]);
     const isPeerConnected = seat.accId ? connectedPeers.includes(seat.accId) : false;
 
     return (
@@ -980,7 +1372,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         } ${
           seat.accId
             ? isSpeaking
-              ? 'bg-slate-950/55 border border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.45)] backdrop-blur-sm'
+              ? 'bg-emerald-950/65 border-2 border-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.55)] backdrop-blur-sm scale-[1.03]'
               : 'bg-slate-950/45 border border-white/25 hover:bg-slate-950/65 backdrop-blur-sm'
             : 'bg-slate-950/35 border border-dashed border-white/30 hover:bg-slate-950/55 backdrop-blur-xs'
         } ${isTopCrown ? 'px-5 py-2.5 ring-1 ring-amber-300/60' : ''}`}
@@ -999,7 +1391,9 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
             <div
               className={`${
                 compact ? 'w-10 h-10' : 'w-12 h-12 sm:w-14 sm:h-14'
-              } rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-white/75 group-hover:text-white group-hover:scale-105 transition`}
+              } rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-white/75 group-hover:text-white group-hover:scale-105 transition ${
+                !(activeRoom.isLocked && currentUser?.accId !== activeRoom.hostAccId) ? 'acc-voice-seat-ripple' : ''
+              }`}
             >
               {activeRoom.isLocked && currentUser?.accId !== activeRoom.hostAccId ? (
                 <Lock className="w-4 h-4 text-amber-300" />
@@ -1026,14 +1420,16 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
           ) : null}
         </div>
 
-        <p className="mt-1.5 text-[11px] font-bold text-white truncate max-w-[92px] drop-shadow-sm">
+        <p className="mt-1.5 text-[11px] font-bold text-white truncate max-w-[96px] drop-shadow-sm leading-snug">
           {seat.accId ? (isMe ? `${seat.fullName} (आप)` : seat.fullName) : `सीट #${seat.seatIndex + 1}`}
         </p>
-        <p className="text-[10px] text-amber-200 font-semibold truncate max-w-[92px] tabular-nums">
+        <p className="text-[10px] text-amber-200 font-semibold truncate max-w-[96px] tabular-nums leading-snug">
           {seat.accId
-            ? `${seat.accId === activeRoom.hostAccId ? 'Owner · ' : ''}LV.${seat.level || 1}${isPeerConnected ? ' · Live' : ''}`
+            ? isSpeaking
+              ? '🎙️ बोल रहे...'
+              : `${seat.accId === activeRoom.hostAccId ? 'Host · ' : ''}LV.${seat.level || 1}${isPeerConnected ? ' · Live' : ''}`
             : activeRoom.isLocked
-            ? 'लॉक'
+            ? 'माइक मांगें'
             : 'माइक लें'}
         </p>
       </button>
@@ -1041,7 +1437,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   };
 
   // ===========================================================================
-  // RENDER ACTIVE WEPLAY VOICE PARTY ROOM WITH FULL HD WALLPAPER STAGE
+  // RENDER ACTIVE LIVE VOICE & MULTIPLAYER ROOM STAGE
   // ===========================================================================
   if (activeRoom) {
     const wp = resolveWallpaper(activeRoom);
@@ -1051,11 +1447,9 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
     return (
       <div className="space-y-3">
-        {/* Main Full-Bleed Wallpaper Party Stage */}
         <div
           className={`relative rounded-3xl overflow-hidden bg-gradient-to-br ${wp.gradient} text-white shadow-2xl border border-slate-200/20`}
         >
-          {/* Full HD Wallpaper Background Layer */}
           {wp.imageUrl && (
             <img
               src={wp.imageUrl}
@@ -1064,12 +1458,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
               className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
             />
           )}
-          {/* Contrast Scrim */}
           <div className={`absolute inset-0 ${wp.scrimClass} pointer-events-none`} />
 
-          {/* Foreground Interactive Stage Content */}
-          <div className="relative z-10 p-3.5 sm:p-5 flex flex-col gap-4">
-            {/* Top WePlay Room Bar */}
+          <div className="relative z-10 p-3.5 sm:p-5 flex flex-col gap-3.5">
+            {/* Top Room Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-white/15">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-slate-950/60 border border-amber-300/50 flex items-center justify-center shrink-0 overflow-hidden shadow">
@@ -1083,16 +1475,47 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-amber-200 font-bold">
                     <Radio className="w-3.5 h-3.5 text-emerald-300 animate-pulse shrink-0" />
                     <span className="truncate max-w-[140px] sm:max-w-none">{activeRoom.title}</span>
-                    <span aria-hidden="true">·</span>
+                    <span>·</span>
                     <span className="tabular-nums text-white/90">{activeRoom.listeners.length} श्रोता</span>
-                    <span aria-hidden="true">·</span>
+                    <span>·</span>
                     <span className="tabular-nums text-amber-300">🎁 {activeRoom.totalGiftsCoins || 0} 🪙</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-black flex items-center gap-1 ${
+                        wsConnected ? 'bg-emerald-500/25 text-emerald-200' : 'bg-rose-500/30 text-rose-200'
+                      }`}
+                    >
+                      <Wifi className="w-2.5 h-2.5" />
+                      {connectedPeers.length > 0 ? `${connectedPeers.length} Live Audio` : wsConnected ? 'Live WS' : 'Syncing'}
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-200/90 truncate mt-0.5">{activeRoom.topic}</p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {needsAudioUnlock && (
+                  <button
+                    type="button"
+                    onClick={handleUnlockAudioPlayback}
+                    className="px-2.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-black animate-pulse cursor-pointer"
+                  >
+                    🔊 आवाज़ ऑन करें
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(activeRoom.id).catch(() => {});
+                    showToast(`रूम ID कॉपी: ${activeRoom.id}`, 'success');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-slate-950/55 hover:bg-slate-950/80 border border-white/20 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  title="रूम ID कॉपी करें"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">#{activeRoom.id.slice(-4).toUpperCase()}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setSpeakerVolumeOn((v) => !v)}
@@ -1119,7 +1542,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={handleToggleRoomLock}
+                      onClick={() => void updateRoomSettings({ isLocked: !activeRoom.isLocked })}
                       className="px-3 py-2 rounded-xl bg-slate-950/55 hover:bg-slate-950/80 border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       {activeRoom.isLocked ? <Lock className="w-3.5 h-3.5 text-amber-300" /> : <Unlock className="w-3.5 h-3.5 text-emerald-300" />}
@@ -1131,7 +1554,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                       onClick={handleCloseRoom}
                       className="px-3 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-bold cursor-pointer"
                     >
-                      रूम बंद
+                      बंद
                     </button>
                   </>
                 )}
@@ -1147,7 +1570,69 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
               </div>
             </div>
 
-            {/* Live Theme, Wallpaper & Layout Switcher (Host Only) */}
+            {/* Host Mic Queue Approval Bar */}
+            {isHost && (activeRoom.micRequests || []).length > 0 && (
+              <div className="p-2.5 rounded-2xl bg-amber-500/20 border border-amber-300/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-black text-amber-200 flex items-center gap-1.5">
+                  <Hand className="w-4 h-4" />
+                  माइक अनुरोध ({activeRoom.micRequests!.length}):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeRoom.micRequests!.map((reqUser) => (
+                    <button
+                      key={reqUser.accId}
+                      type="button"
+                      onClick={() => handleApproveMicRequest(reqUser)}
+                      className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] cursor-pointer"
+                    >
+                      ✓ सीट दें: {reqUser.fullName}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Host Seat Moderation Bar */}
+            {hostActionSeat && isHost && hostActionSeat.accId && (
+              <div className="p-2.5 rounded-2xl bg-slate-950/85 border border-white/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-amber-300">
+                  सीट #{hostActionSeat.seatIndex + 1}: {hostActionSeat.fullName}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleHostSeatAction('mute', hostActionSeat)}
+                    className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold cursor-pointer"
+                  >
+                    {hostActionSeat.isMuted ? '🔊 अनम्यूट' : '🔇 म्यूट'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleHostSeatAction('gift', hostActionSeat)}
+                    className="px-2.5 py-1 rounded-lg bg-pink-500 hover:bg-pink-400 text-white font-bold cursor-pointer"
+                  >
+                    🎁 गिफ्ट
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleHostSeatAction('kick', hostActionSeat)}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <UserMinus className="w-3 h-3" />
+                    <span>उतारें</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHostActionSeat(null)}
+                    className="px-2 py-1 text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Theme / Wallpaper Picker */}
             {showThemePicker && isHost && (
               <div className="p-3.5 rounded-2xl bg-slate-950/85 border border-white/20 backdrop-blur-md space-y-3 animate-fadeIn">
                 <div className="flex items-center justify-between">
@@ -1190,7 +1675,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => handleUpdateRoomMode(m.id)}
+                      onClick={() => void updateRoomSettings({ roomMode: m.id })}
                       className={`p-2 rounded-xl border text-left text-xs transition cursor-pointer ${
                         roomMode === m.id
                           ? 'bg-amber-400 text-slate-950 border-amber-200 font-black'
@@ -1217,7 +1702,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
               </div>
             )}
 
-            {/* CINEMA MODE PLAYER (WePlay Watch-Together YouTube Screen + Playback Time-Sync) */}
+            {/* CINEMA MODE */}
             {roomMode === 'cinema' && (
               <div className="rounded-2xl bg-slate-950/75 border border-white/20 backdrop-blur-md overflow-hidden shadow-xl">
                 {youtubeEmbedUrl ? (
@@ -1259,12 +1744,12 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                               {activeRoom.cinemaPlaying ? (
                                 <>
                                   <Pause className="w-3 h-3" />
-                                  <span>पॉज़ सिंक</span>
+                                  <span>पॉज़</span>
                                 </>
                               ) : (
                                 <>
                                   <Play className="w-3 h-3" />
-                                  <span>प्ले सिंक</span>
+                                  <span>प्ले</span>
                                 </>
                               )}
                             </button>
@@ -1272,24 +1757,16 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                               type="button"
                               onClick={() => handleSyncCinemaPlayback(true, 0)}
                               className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold flex items-center gap-1 cursor-pointer"
-                              title="शुरू से सिंक करें"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>0:00</span>
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleSyncCinemaPlayback(true, cinemaClockSec + 30)}
-                              className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold cursor-pointer"
-                            >
-                              +30s
-                            </button>
-                            <button
-                              type="button"
                               onClick={() => setShowVideoInput((v) => !v)}
                               className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black cursor-pointer"
                             >
-                              वीडियो बदलें
+                              बदलें
                             </button>
                           </>
                         ) : (
@@ -1304,7 +1781,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                             className="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
-                            <span>टाइम सिंक करें</span>
+                            <span>टाइम सिंक</span>
                           </button>
                         )}
                       </div>
@@ -1315,14 +1792,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                     <div className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center mx-auto shadow-lg">
                       <Youtube className="w-6 h-6" />
                     </div>
-                    <div>
-                      <p className="text-sm font-black text-white">पूरे रूम के साथ एक साथ YouTube वीडियो देखें व चैट करें</p>
-                      <p className="text-xs text-slate-300 mt-0.5">
-                        {isHost
-                          ? 'नीचे "वीडियो जोड़ें" दबाकर कोई भी YouTube लिंक लगाएं'
-                          : 'होस्ट जल्द ही रूम में सिनेमा वीडियो शुरू करेंगे'}
-                      </p>
-                    </div>
+                    <p className="text-sm font-black text-white">पूरे रूम के साथ एक साथ YouTube वीडियो देखें व चैट करें</p>
                     {isHost && (
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         <button
@@ -1330,7 +1800,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                           onClick={() => setShowVideoInput(true)}
                           className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer shadow"
                         >
-                          + वीडियो जोड़ें (Add Video)
+                          + वीडियो जोड़ें
                         </button>
                         {CURATED_WATCH_VIDEOS.map((cv) => (
                           <button
@@ -1353,34 +1823,25 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                       type="text"
                       value={videoUrlDraft}
                       onChange={(e) => setVideoUrlDraft(e.target.value)}
-                      placeholder="YouTube लिंक पेस्ट करें (उदा. https://youtu.be/...)"
-                      className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-950 border border-white/20 text-xs text-white focus:outline-none focus:border-amber-400"
+                      placeholder="YouTube लिंक पेस्ट करें..."
+                      className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-950 border border-white/20 text-xs text-white"
                     />
                     <button
                       type="button"
                       onClick={() => handleSaveCinemaVideo(videoUrlDraft)}
                       className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-black cursor-pointer"
                     >
-                      वीडियो चलाएं
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowVideoInput(false)}
-                      className="px-3 py-2 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer"
-                    >
-                      रद्द
+                      चलाएं
                     </button>
                   </div>
                 )}
               </div>
             )}
 
-            {/* 8-SEAT VOICE STAGE IN 4 WEPLAY MODES */}
+            {/* 8-SEAT VOICE STAGE */}
             {roomMode === 'stage' && (
               <div className="space-y-3 py-1">
-                {/* Top Owner Crown Seat */}
                 <div className="flex justify-center">{renderSeatTile(activeRoom.seats[0], false, true)}</div>
-                {/* Remaining 7 Guest Mic Seats */}
                 <div className="grid grid-cols-4 sm:grid-cols-7 gap-2 sm:gap-2.5">
                   {activeRoom.seats.slice(1).map((seat) => renderSeatTile(seat, false, false))}
                 </div>
@@ -1429,7 +1890,17 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
               </div>
             )}
 
-            {/* Translucent Floating Live Party Chat (Overlay on Wallpaper, Just Like WePlay!) */}
+            {/* REAL IN-VOICE-ROOM MULTIPLAYER MINI-GAMES DOCK */}
+            <VoiceRoomLiveGameDock
+              room={activeRoom}
+              currentUser={currentUser}
+              playerProfile={playerProfile}
+              onRequireLogin={onRequireLogin}
+              onProfileUpdated={onProfileUpdated}
+              onLaunchRoomGame={handleLaunchRoomGame}
+            />
+
+            {/* Floating Live Party Chat */}
             <div className="rounded-2xl bg-slate-950/60 border border-white/15 backdrop-blur-md overflow-hidden">
               <div className="px-3.5 py-2 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-amber-200">💬 लाइव पार्टी चैट & रिएक्शन</span>
@@ -1447,10 +1918,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                 </div>
               </div>
 
-              <div className="h-44 sm:h-52 overflow-y-auto p-3 space-y-1.5">
+              <div className="h-40 sm:h-48 overflow-y-auto p-3 space-y-1.5">
                 {messages.length === 0 ? (
-                  <p className="text-center text-xs text-slate-300/80 py-10">
-                    पार्टी रूम में आपका स्वागत है! बातचीत शुरू करने के लिए नीचे संदेश लिखें।
+                  <p className="text-center text-xs text-slate-300/80 py-8">
+                    वॉइस रूम में आपका स्वागत है! नीचे माइक ऑन करें या संदेश लिखें।
                   </p>
                 ) : (
                   messages.map((m) => (
@@ -1487,7 +1958,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                 <div ref={chatEndRef} />
               </div>
 
-              {/* Bottom Chat + Controls Dock */}
+              {/* Bottom Chat + Mic + DJ + Gift Bar */}
               <div className="p-2.5 bg-slate-950/75 border-t border-white/15 space-y-2.5">
                 <form onSubmit={handleSendChat} className="flex items-center gap-2">
                   <input
@@ -1506,7 +1977,6 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                   </button>
                 </form>
 
-                {/* Mic + DJ Beat + Gift Controls Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {mySeat ? (
@@ -1527,16 +1997,15 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                         type="button"
                         onClick={() => {
                           const empty = activeRoom.seats.find((s) => !s.accId);
-                          if (empty) handleSeatClick(empty);
+                          if (empty) void handleSeatClick(empty);
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer"
+                        className="acc-voice-join-ripple-gold px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 hover:brightness-105 text-slate-950 font-black text-xs flex items-center gap-2 cursor-pointer"
                       >
                         <Headphones className="w-4 h-4" />
-                        <span>स्टेज सीट लें</span>
+                        <span>{activeRoom.isLocked ? '✋ माइक मांगें' : 'स्टेज सीट लें'}</span>
                       </button>
                     )}
 
-                    {/* DJ Ambient Beat Selector */}
                     <div className="flex items-center gap-1 bg-white/10 rounded-xl p-1 border border-white/15">
                       <Music className="w-3.5 h-3.5 text-amber-300 ml-1" />
                       {(['none', 'chill', 'lofi', 'bollywood', 'party'] as const).map((mood) => (
@@ -1564,11 +2033,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                   </button>
                 </div>
 
-                {/* Virtual Gift Tray */}
                 {showGiftTray && (
                   <div className="p-3 rounded-xl bg-slate-900/95 border border-amber-300/30 space-y-2.5 animate-fadeIn">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-amber-300">🎁 वर्चुअल गिफ्ट चुनें (XP व रैंक बढ़ाएं)</span>
+                      <span className="font-bold text-amber-300">🎁 वर्चुअल गिफ्ट चुनें</span>
                       <select
                         value={giftTargetAccId || activeRoom.hostAccId}
                         onChange={(e) => setGiftTargetAccId(e.target.value)}
@@ -1611,31 +2079,54 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   }
 
   // ===========================================================================
-  // RENDER WEPLAY PARTY ROOM LOBBY WITH WALLPAPER PREVIEW CARDS
+  // RENDER LIVE VOICE & PARTY ROOMS LOBBY
   // ===========================================================================
   return (
     <div className="space-y-2.5 sm:space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-2.5 sm:p-3.5 rounded-2xl border border-slate-200 shadow-xs">
         <div className="min-w-0">
-          <h3 className="text-sm sm:text-base font-black text-slate-900 truncate">पार्टी क्लब व लाइव वॉइस रूम्स</h3>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-sm sm:text-base font-black text-slate-900 truncate">रियल-टाइम वॉइस रूम्स & मल्टीप्लेयर</h3>
+            <span
+              className={`text-[10px] font-black px-2 py-0.5 rounded-full border flex items-center gap-1 ${
+                wsConnected
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              <Wifi className="w-2.5 h-2.5" />
+              {voiceOnlineCount} ऑनलाइन
+            </span>
+          </div>
           <p className="text-[10.5px] sm:text-xs text-slate-500 truncate">
-            HD वॉलपेपर · 8-सीट लाइव वॉइस · YouTube सिनेमा & DJ
+            WebRTC लाइव माइक · 8-सीट स्टेज · रूम में साथ खेलें (Spy / Draw / Ludo / Mic Grab)
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            if (!currentUser) {
-              onRequireLogin();
-              return;
-            }
-            setShowCreateModal(true);
-          }}
-          className="px-3 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-[#2874f0] hover:brightness-110 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>नया रूम बनाएं</span>
-        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleQuickJoinVoiceRoom(categoryFilter === 'all' ? 'party' : categoryFilter)}
+            className="acc-voice-join-ripple-gold px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 hover:brightness-105 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>तुरंत जुड़ें</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!currentUser) {
+                onRequireLogin();
+                return;
+              }
+              setShowCreateModal(true);
+            }}
+            className="px-3 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-[#2874f0] hover:brightness-110 text-white text-xs font-black flex items-center justify-center gap-1 cursor-pointer shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>नया रूम</span>
+          </button>
+        </div>
       </div>
 
       {/* Category Filter Tabs */}
@@ -1646,9 +2137,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
             type="button"
             onClick={() => setCategoryFilter(cat.id)}
             className={`px-1.5 py-1.5 rounded-lg text-[10px] sm:text-xs font-bold truncate cursor-pointer transition text-center ${
-              categoryFilter === cat.id
-                ? 'bg-white text-violet-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+              categoryFilter === cat.id ? 'bg-white text-violet-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {cat.label}
@@ -1670,20 +2159,29 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
             <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 text-amber-300 flex items-center justify-center mx-auto backdrop-blur-sm">
               <Radio className="w-6 h-6" />
             </div>
-            <h4 className="text-sm sm:text-base font-black text-white">अभी कोई लाइव पार्टी रूम खुला नहीं है</h4>
+            <h4 className="text-sm sm:text-base font-black text-white">अभी कोई लाइव वॉइस रूम सक्रिय नहीं है</h4>
             <p className="text-[11px] sm:text-xs text-slate-200 max-w-md mx-auto">
-              HD वॉलपेपर थीम में से चुनकर अपना लाइव पार्टी रूम शुरू करें, माइक ऑन करें और दोस्तों को बुलाएं (+30 XP बोनस)।
+              1-क्लिक में अपना लाइव WebRTC वॉइस रूम खोलें — दोस्त जुड़कर माइक पर बात करें और साथ गेम खेलें (+30 XP)!
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (!currentUser) onRequireLogin();
-                else setShowCreateModal(true);
-              }}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-xs font-black cursor-pointer shadow-lg hover:brightness-110"
-            >
-              पहला पार्टी रूम शुरू करें
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleQuickJoinVoiceRoom(categoryFilter === 'all' ? 'party' : categoryFilter)}
+                className="acc-voice-join-ripple-gold px-4 py-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-orange-500 text-slate-950 text-xs font-black cursor-pointer hover:brightness-110"
+              >
+                ⚡ 1-क्लिक लाइव वॉइस रूम खोलें
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) onRequireLogin();
+                  else setShowCreateModal(true);
+                }}
+                className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer border border-white/25"
+              >
+                कस्टम थीम रूम बनाएं
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -1694,7 +2192,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
             return (
               <div
                 key={room.id}
-                onClick={() => handleJoinRoom(room)}
+                onClick={() => void handleJoinRoom(room)}
                 className={`relative rounded-2xl overflow-hidden bg-gradient-to-br ${wp.gradient} text-white p-3.5 shadow-md hover:shadow-xl transition cursor-pointer border border-white/15 flex flex-col justify-between min-h-[145px] group`}
               >
                 {wp.imageUrl && (
@@ -1717,8 +2215,13 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                       {occupiedSeats}/8 माइक
                     </span>
                   </div>
-                  <h4 className="text-base font-black text-white mt-2 line-clamp-1">{room.title}</h4>
-                  <p className="text-xs text-slate-200 mt-0.5 line-clamp-2">{room.topic}</p>
+                  <h4 className="text-base font-black text-white mt-2 truncate leading-snug">{room.title}</h4>
+                  <p className="text-xs text-slate-200 mt-0.5 line-clamp-2 leading-snug">{room.topic}</p>
+                  {room.activeGameMatchId && (
+                    <span className="inline-block mt-1.5 text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500/80 text-white">
+                      🎮 लाइव गेम चालू
+                    </span>
+                  )}
                 </div>
 
                 <div className="relative z-10 pt-3 mt-3 border-t border-white/15 flex items-center justify-between text-xs">
@@ -1735,9 +2238,10 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                       <span className="text-[10px] text-slate-300 tabular-nums">{room.listeners.length} श्रोता</span>
                     </div>
                   </div>
-                  <span className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white font-black text-[11px] shrink-0 shadow">
-                    <Users className="w-3 h-3 inline mr-1" />
-                    जुड़ें
+                  <span className="acc-voice-join-ripple inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-pink-500 text-white font-black text-[11px] shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-ping" />
+                    <Users className="w-3 h-3" />
+                    <span>जुड़ें</span>
                   </span>
                 </div>
               </div>
@@ -1746,7 +2250,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
         </div>
       )}
 
-      {/* Create Room Modal with Visual Wallpaper & Mode Picker */}
+      {/* Create Room Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-[130] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <form
@@ -1754,7 +2258,7 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
             className="bg-white rounded-3xl w-full max-w-lg p-5 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-slate-900">नया WePlay पार्टी व वॉइस रूम बनाएं</h3>
+              <h3 className="text-base font-black text-slate-900">नया लाइव वॉइस & मल्टीप्लेयर रूम</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
@@ -1822,7 +2326,6 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
                 </div>
               </div>
 
-              {/* Visual Wallpaper Selector */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">रूम वॉलपेपर चुनें</label>
                 <div className="grid grid-cols-3 gap-2">

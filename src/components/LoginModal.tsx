@@ -122,12 +122,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   return (
     <div className="max-w-md mx-auto space-y-6">
       {/* Clean Solid Card Container */}
-      <div className="rainbow-glow-card bg-white overflow-hidden rounded-2xl p-5 sm:p-7 shadow-[0_10px_35px_-5px_rgba(0,0,0,0.12)] border border-slate-200">
-        <div className="h-1.5 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 mb-5 bg-gradient-to-r from-[#2874f0] via-indigo-500 to-amber-500" />
+      <div className="rainbow-glow-card bg-white overflow-hidden rounded-2xl p-5 sm:p-7 shadow-[0_10px_35px_-5px_rgba(0,0,0,0.12)] border border-violet-200/80">
+        <div className="h-1.5 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 mb-5 bg-gradient-to-r from-[#16083b] via-[#5b21b6] to-amber-400" />
         {/* Top Branding Header with 3D ACC INDIA Logo */}
         <div className="text-center space-y-3 pb-4 border-b border-slate-100">
           {/* Animated Rainbow Halo Ring with 3D ACC INDIA Emblem */}
-          <div className="relative inline-block mx-auto">
+          <div className="relative inline-block mx-auto mb-2">
             <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full rainbow-halo-ring p-1 flex items-center justify-center shadow-lg mx-auto">
               <div className="w-full h-full rounded-full bg-gradient-to-b from-slate-900 via-[#0a1a3e] to-[#040e24] p-1.5 flex items-center justify-center overflow-hidden border border-white/20">
                 <AccLogo size="custom" className="w-full h-full drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]" />
@@ -139,7 +139,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </div>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-2.5">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-violet-50 border border-violet-200/70 text-violet-700 font-black text-[10px] uppercase tracking-wider mb-1 shadow-xs">
               <ShieldCheck className="w-3 h-3 text-violet-600" />
               <span>ACC GAMING INDIA · Official Player Login</span>

@@ -1,8 +1,10 @@
 import express from 'express';
 import type { Request, Response } from 'express';
+import type http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
 
 export type MultiplayerGameType =
   | 'tictactoe'
@@ -10,7 +12,9 @@ export type MultiplayerGameType =
   | 'quiz_battle'
   | 'number_clash'
   | 'whos_spy'
-  | 'lucky_bingo';
+  | 'lucky_bingo'
+  | 'draw_guess'
+  | 'mic_grab';
 
 export interface GamePlayerState {
   accId: string;
@@ -20,6 +24,14 @@ export interface GamePlayerState {
   position: number;
   ready: boolean;
   avatarUrl?: string;
+}
+
+export interface MatchChatMessage {
+  id: string;
+  accId: string;
+  name: string;
+  text: string;
+  timestamp: string;
 }
 
 export interface MultiplayerGameMatch {
@@ -38,8 +50,18 @@ export interface MultiplayerGameMatch {
   winnerAccId?: string;
   boardState: string;
   round: number;
+  chat?: MatchChatMessage[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DrawStrokeSegment {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  color: string;
+  width: number;
 }
 
 const GAME_META: Record<
@@ -50,6 +72,18 @@ const GAME_META: Record<
     title: "Who's the Spy? (कौन है जासूस)",
     maxPlayers: 4,
     prizeXp: 90,
+    prizeCoins: 75,
+  },
+  draw_guess: {
+    title: 'Guess My Drawing (लाइव ड्रॉ & गेस)',
+    maxPlayers: 4,
+    prizeXp: 95,
+    prizeCoins: 80,
+  },
+  mic_grab: {
+    title: 'Mic Grab Showdown (माइक बज़र रेस)',
+    maxPlayers: 4,
+    prizeXp: 85,
     prizeCoins: 75,
   },
   ludo_sprint: {
@@ -77,7 +111,7 @@ const GAME_META: Record<
     prizeCoins: 50,
   },
   number_clash: {
-    title: 'नंबर क्लैश ड्यूल',
+    title: 'Oh My Card · नंबर क्लैश ड्यूल',
     maxPlayers: 2,
     prizeXp: 70,
     prizeCoins: 60,
@@ -87,6 +121,75 @@ const GAME_META: Record<
 // Matches QUIZ_QUESTIONS in MultiplayerGamesArena.tsx (12 questions)
 const QUIZ_ANSWER_INDICES = [1, 2, 1, 0, 1, 2, 1, 2, 1, 1, 0, 2];
 const BOT_ACC_ID = 'ACC_BOT_AI';
+
+const DRAW_WORD_BANK: { id: string; label: string; aliases: string[]; hint: string }[] = [
+  { id: 'sun', label: 'Sun / सूरज', aliases: ['sun', 'suraj', 'surya', 'सूरज'], hint: 'आसमान में चमकता है (3 letters)' },
+  { id: 'house', label: 'House / घर', aliases: ['house', 'home', 'ghar', 'घर'], hint: 'जहाँ हम रहते हैं (5 letters)' },
+  { id: 'tree', label: 'Tree / पेड़', aliases: ['tree', 'ped', 'plant', 'पेड़'], hint: 'हरा और छाया देता है (4 letters)' },
+  { id: 'apple', label: 'Apple / सेब', aliases: ['apple', 'seb', 'सेब'], hint: 'लाल मीठा फल (5 letters)' },
+  { id: 'star', label: 'Star / तारा', aliases: ['star', 'tara', 'तारा'], hint: 'रात में चमकता है (4 letters)' },
+  { id: 'heart', label: 'Heart / दिल', aliases: ['heart', 'dil', 'love', 'दिल'], hint: 'प्यार का प्रतीक (5 letters)' },
+  { id: 'car', label: 'Car / कार', aliases: ['car', 'gaadi', 'कार'], hint: '4 पहियों पर चलती है (3 letters)' },
+  { id: 'fish', label: 'Fish / मछली', aliases: ['fish', 'machli', 'मछली'], hint: 'पानी में तैरती है (4 letters)' },
+  { id: 'kite', label: 'Kite / पतंग', aliases: ['kite', 'patang', 'पतंग'], hint: 'हवा में उड़ती है (4 letters)' },
+  { id: 'cup', label: 'Cup / चाय कप', aliases: ['cup', 'tea', 'mug', 'कप'], hint: 'चाय पीने के काम आता है (3 letters)' },
+  { id: 'moon', label: 'Moon / चाँद', aliases: ['moon', 'chand', 'चाँद'], hint: 'रात में दिखता है (4 letters)' },
+  { id: 'crown', label: 'Crown / ताज', aliases: ['crown', 'taj', 'king', 'ताज'], hint: 'राजा पहनता है (5 letters)' },
+];
+
+// Simple vector strokes (normalized 0..1) so AI Bot can genuinely draw live!
+const AI_BOT_SHAPES: Record<string, DrawStrokeSegment[]> = {
+  sun: [
+    { x0: 0.4, y0: 0.4, x1: 0.5, y1: 0.32, color: '#f59e0b', width: 5 },
+    { x0: 0.5, y0: 0.32, x1: 0.6, y1: 0.4, color: '#f59e0b', width: 5 },
+    { x0: 0.6, y0: 0.4, x1: 0.6, y1: 0.56, color: '#f59e0b', width: 5 },
+    { x0: 0.6, y0: 0.56, x1: 0.5, y1: 0.64, color: '#f59e0b', width: 5 },
+    { x0: 0.5, y0: 0.64, x1: 0.4, y1: 0.56, color: '#f59e0b', width: 5 },
+    { x0: 0.4, y0: 0.56, x1: 0.4, y1: 0.4, color: '#f59e0b', width: 5 },
+    { x0: 0.5, y0: 0.16, x1: 0.5, y1: 0.27, color: '#ea580c', width: 4 },
+    { x0: 0.5, y0: 0.7, x1: 0.5, y1: 0.82, color: '#ea580c', width: 4 },
+    { x0: 0.25, y0: 0.48, x1: 0.35, y1: 0.48, color: '#ea580c', width: 4 },
+    { x0: 0.65, y0: 0.48, x1: 0.75, y1: 0.48, color: '#ea580c', width: 4 },
+  ],
+  house: [
+    { x0: 0.3, y0: 0.48, x1: 0.5, y1: 0.22, color: '#dc2626', width: 5 },
+    { x0: 0.5, y0: 0.22, x1: 0.7, y1: 0.48, color: '#dc2626', width: 5 },
+    { x0: 0.3, y0: 0.48, x1: 0.7, y1: 0.48, color: '#dc2626', width: 5 },
+    { x0: 0.34, y0: 0.48, x1: 0.34, y1: 0.8, color: '#2563eb', width: 5 },
+    { x0: 0.66, y0: 0.48, x1: 0.66, y1: 0.8, color: '#2563eb', width: 5 },
+    { x0: 0.34, y0: 0.8, x1: 0.66, y1: 0.8, color: '#2563eb', width: 5 },
+    { x0: 0.46, y0: 0.6, x1: 0.46, y1: 0.8, color: '#78350f', width: 4 },
+    { x0: 0.46, y0: 0.6, x1: 0.54, y1: 0.6, color: '#78350f', width: 4 },
+    { x0: 0.54, y0: 0.6, x1: 0.54, y1: 0.8, color: '#78350f', width: 4 },
+  ],
+  tree: [
+    { x0: 0.46, y0: 0.55, x1: 0.46, y1: 0.85, color: '#78350f', width: 8 },
+    { x0: 0.54, y0: 0.55, x1: 0.54, y1: 0.85, color: '#78350f', width: 8 },
+    { x0: 0.32, y0: 0.55, x1: 0.68, y1: 0.55, color: '#16a34a', width: 6 },
+    { x0: 0.32, y0: 0.55, x1: 0.5, y1: 0.2, color: '#16a34a', width: 6 },
+    { x0: 0.68, y0: 0.55, x1: 0.5, y1: 0.2, color: '#16a34a', width: 6 },
+  ],
+  star: [
+    { x0: 0.5, y0: 0.16, x1: 0.62, y1: 0.78, color: '#eab308', width: 5 },
+    { x0: 0.62, y0: 0.78, x1: 0.24, y1: 0.38, color: '#eab308', width: 5 },
+    { x0: 0.24, y0: 0.38, x1: 0.76, y1: 0.38, color: '#eab308', width: 5 },
+    { x0: 0.76, y0: 0.38, x1: 0.38, y1: 0.78, color: '#eab308', width: 5 },
+    { x0: 0.38, y0: 0.78, x1: 0.5, y1: 0.16, color: '#eab308', width: 5 },
+  ],
+};
+
+function getBotShapeStrokes(wordId: string): DrawStrokeSegment[] {
+  return (
+    AI_BOT_SHAPES[wordId] || [
+      { x0: 0.32, y0: 0.34, x1: 0.68, y1: 0.34, color: '#7c3aed', width: 5 },
+      { x0: 0.68, y0: 0.34, x1: 0.68, y1: 0.68, color: '#7c3aed', width: 5 },
+      { x0: 0.68, y0: 0.68, x1: 0.32, y1: 0.68, color: '#7c3aed', width: 5 },
+      { x0: 0.32, y0: 0.68, x1: 0.32, y1: 0.34, color: '#7c3aed', width: 5 },
+      { x0: 0.42, y0: 0.46, x1: 0.58, y1: 0.46, color: '#f59e0b', width: 4 },
+      { x0: 0.42, y0: 0.58, x1: 0.58, y1: 0.58, color: '#ec4899', width: 4 },
+    ]
+  );
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -148,11 +251,34 @@ function schedulePersist(): void {
 }
 
 const sseClients = new Set<Response>();
+const wsClients = new Set<WebSocket>();
+const scheduledMicTimers = new Set<string>();
 
-function broadcastMatches(): void {
-  const sorted = [...matchesStore]
+function getSortedMatches(): MultiplayerGameMatch[] {
+  return [...matchesStore]
     .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt))
     .slice(0, 40);
+}
+
+function broadcastWsEvent(payload: Record<string, unknown>): void {
+  const raw = JSON.stringify(payload);
+  for (const ws of wsClients) {
+    if (ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(raw);
+      } catch {
+        wsClients.delete(ws);
+      }
+    }
+  }
+}
+
+function broadcastPresence(): void {
+  broadcastWsEvent({ type: 'presence:count', onlineCount: Math.max(1, wsClients.size) });
+}
+
+function broadcastMatches(updatedMatch?: MultiplayerGameMatch): void {
+  const sorted = getSortedMatches();
   const frame = `data: ${JSON.stringify({ type: 'matches', matches: sorted })}\n\n`;
   for (const client of sseClients) {
     try {
@@ -161,6 +287,10 @@ function broadcastMatches(): void {
       sseClients.delete(client);
     }
   }
+  if (updatedMatch) {
+    broadcastWsEvent({ type: 'match:update', match: updatedMatch });
+  }
+  broadcastWsEvent({ type: 'matches:sync', matches: sorted, onlineCount: Math.max(1, wsClients.size) });
 }
 
 function buildInitialBoardState(gameType: MultiplayerGameType): string {
@@ -179,6 +309,28 @@ function buildInitialBoardState(gameType: MultiplayerGameType): string {
   }
   if (gameType === 'lucky_bingo') {
     return JSON.stringify({ called: [], log: 'नंबर चुनकर B-I-N-G-O शुरू करें!' });
+  }
+  if (gameType === 'draw_guess') {
+    const wordIdx = Math.floor(Math.random() * DRAW_WORD_BANK.length);
+    return JSON.stringify({
+      wordIdx,
+      drawerSlot: 0,
+      strokes: [],
+      guesses: [],
+      log: 'ड्राइंग बोर्ड तैयार है! कलाकार चित्र बना रहे हैं...',
+    });
+  }
+  if (gameType === 'mic_grab') {
+    const qIdx = Math.floor(Math.random() * QUIZ_ANSWER_INDICES.length);
+    return JSON.stringify({
+      phase: 'ready',
+      openedAt: 0,
+      grabbedByAccId: '',
+      grabbedByName: '',
+      grabReactionMs: 0,
+      qIdx,
+      log: 'माइक बज़र राउंड शुरू हो रहा है — तैयार रहें!',
+    });
   }
   return JSON.stringify({ picks: {}, history: [] });
 }
@@ -205,6 +357,28 @@ function checkTicTacToeWinner(cells: (string | null)[]): {
     }
   }
   return { winnerSymbol: null, line: null, isDraw: cells.every((c) => c !== null) };
+}
+
+function pickSmartTttCell(cells: (string | null)[], botSymbol: string, oppSymbol: string): number {
+  const empties = cells.map((v, i) => (v === null ? i : -1)).filter((i) => i !== -1);
+  if (empties.length === 0) return -1;
+  // 1. Immediate win
+  for (const idx of empties) {
+    const copy = [...cells];
+    copy[idx] = botSymbol;
+    if (checkTicTacToeWinner(copy).winnerSymbol === botSymbol) return idx;
+  }
+  // 2. Immediate block
+  for (const idx of empties) {
+    const copy = [...cells];
+    copy[idx] = oppSymbol;
+    if (checkTicTacToeWinner(copy).winnerSymbol === oppSymbol) return idx;
+  }
+  // 3. Center or strategic corner
+  if (cells[4] === null) return 4;
+  const corners = [0, 2, 6, 8].filter((c) => cells[c] === null);
+  if (corners.length > 0) return corners[Math.floor(Math.random() * corners.length)];
+  return empties[Math.floor(Math.random() * empties.length)];
 }
 
 function buildSeededBingoBoard(seedKey: string): number[] {
@@ -236,12 +410,50 @@ function countBingoLines(board: number[], markedSet: Set<number>): number {
   return lines;
 }
 
+function scheduleMicRoundOpen(matchId: string): void {
+  const key = `${matchId}:${Date.now()}`;
+  if (scheduledMicTimers.has(matchId)) return;
+  scheduledMicTimers.add(matchId);
+
+  setTimeout(() => {
+    scheduledMicTimers.delete(matchId);
+    const current = matchesStore.find((m) => m.id === matchId);
+    if (!current || current.status !== 'playing' || current.gameType !== 'mic_grab') return;
+    try {
+      const state = JSON.parse(current.boardState) as {
+        phase: string;
+        qIdx: number;
+      };
+      if (state.phase !== 'ready') return;
+      const updated: MultiplayerGameMatch = {
+        ...current,
+        boardState: JSON.stringify({
+          ...state,
+          phase: 'open',
+          openedAt: Date.now(),
+          grabbedByAccId: '',
+          grabbedByName: '',
+          grabReactionMs: 0,
+          log: '🎤 बज़र लाइव है! सबसे तेज़ माइक पकड़ें!',
+        }),
+        updatedAt: new Date().toISOString(),
+      };
+      matchesStore = matchesStore.map((m) => (m.id === matchId ? updated : m));
+      schedulePersist();
+      broadcastMatches(updated);
+      maybeScheduleBotTurn(matchId);
+    } catch {
+      void key;
+    }
+  }, 1500);
+}
+
 function applyMatchAction(
   match: MultiplayerGameMatch,
   accId: string,
   actionType: string,
   payload: Record<string, unknown>
-): { updated?: MultiplayerGameMatch; error?: string } {
+): { updated?: MultiplayerGameMatch; error?: string; skipBotDelay?: boolean } {
   if (match.status !== 'playing') {
     return { error: 'मैच अभी खेल अवस्था (playing) में नहीं है।' };
   }
@@ -274,7 +486,7 @@ function applyMatchAction(
     const nextTurnAccId = match.players[(myIdx + 1) % match.players.length]?.accId || accId;
     const updatedPlayers = match.players.map((p, i) =>
       winnerSymbol && ((winnerSymbol === 'X' && i === 0) || (winnerSymbol === 'O' && i === 1))
-        ? { ...p, score: 1 }
+        ? { ...p, score: p.score + 1 }
         : p
     );
     const winnerAccId = winnerSymbol
@@ -564,25 +776,280 @@ function applyMatchAction(
     };
   }
 
+  // =========================================================================
+  // REAL-TIME GUESS MY DRAWING (Interactive Canvas + Guess Word)
+  // =========================================================================
+  if (match.gameType === 'draw_guess') {
+    const state = JSON.parse(match.boardState) as {
+      wordIdx: number;
+      drawerSlot: number;
+      strokes: DrawStrokeSegment[];
+      guesses: { accId: string; name: string; text: string; correct: boolean }[];
+      log: string;
+    };
+    const drawerAccId = match.players[state.drawerSlot % match.players.length]?.accId;
+
+    if (actionType === 'draw_stroke') {
+      if (drawerAccId !== accId) {
+        return { error: 'अभी आपकी ड्रॉ करने की बारी नहीं है।' };
+      }
+      const rawSeg = payload.segment as Partial<DrawStrokeSegment> | undefined;
+      if (!rawSeg) return { error: 'अमान्य स्ट्रोक।' };
+      const seg: DrawStrokeSegment = {
+        x0: Math.max(0, Math.min(1, Number(rawSeg.x0 || 0))),
+        y0: Math.max(0, Math.min(1, Number(rawSeg.y0 || 0))),
+        x1: Math.max(0, Math.min(1, Number(rawSeg.x1 || 0))),
+        y1: Math.max(0, Math.min(1, Number(rawSeg.y1 || 0))),
+        color: typeof rawSeg.color === 'string' ? rawSeg.color.slice(0, 24) : '#1e293b',
+        width: Math.max(2, Math.min(14, Number(rawSeg.width || 4))),
+      };
+      const nextStrokes = [...(state.strokes || []), seg].slice(-420);
+      broadcastWsEvent({ type: 'draw:stroke', matchId: match.id, segment: seg });
+      return {
+        skipBotDelay: true,
+        updated: {
+          ...match,
+          boardState: JSON.stringify({ ...state, strokes: nextStrokes }),
+          updatedAt: now,
+        },
+      };
+    }
+
+    if (actionType === 'draw_clear') {
+      if (drawerAccId !== accId) {
+        return { error: 'केवल कलाकार कैनवास साफ़ कर सकता है।' };
+      }
+      return {
+        skipBotDelay: true,
+        updated: {
+          ...match,
+          boardState: JSON.stringify({ ...state, strokes: [] }),
+          updatedAt: now,
+        },
+      };
+    }
+
+    if (actionType === 'draw_guess') {
+      if (drawerAccId === accId) {
+        return { error: 'कलाकार खुद अनुमान नहीं लगा सकता!' };
+      }
+      const guessRaw = typeof payload.guess === 'string' ? payload.guess.trim().slice(0, 60) : '';
+      if (!guessRaw) return { error: 'कृपया शब्द लिखें।' };
+      const word = DRAW_WORD_BANK[state.wordIdx % DRAW_WORD_BANK.length];
+      const norm = guessRaw.toLowerCase();
+      const isCorrect = word.aliases.some((a) => norm === a.toLowerCase() || norm.includes(a.toLowerCase()));
+
+      const nextGuesses = [
+        ...(state.guesses || []).slice(-18),
+        { accId, name: match.players[myIdx].fullName, text: guessRaw, correct: isCorrect },
+      ];
+
+      if (!isCorrect) {
+        return {
+          updated: {
+            ...match,
+            boardState: JSON.stringify({
+              ...state,
+              guesses: nextGuesses,
+              log: `${match.players[myIdx].fullName}: "${guessRaw}"`,
+            }),
+            updatedAt: now,
+          },
+        };
+      }
+
+      // Correct guess! Award drawer + guesser and advance round
+      const updatedPlayers = match.players.map((p) => {
+        if (p.accId === accId) return { ...p, score: p.score + 50 };
+        if (p.accId === drawerAccId) return { ...p, score: p.score + 30 };
+        return p;
+      });
+      const maxRounds = 3;
+      const curRound = match.round || 1;
+      if (curRound >= maxRounds) {
+        const sorted = [...updatedPlayers].sort((a, b) => b.score - a.score);
+        return {
+          updated: {
+            ...match,
+            players: updatedPlayers,
+            status: 'finished',
+            winnerAccId: sorted[0]?.accId || accId,
+            boardState: JSON.stringify({
+              ...state,
+              guesses: nextGuesses,
+              log: `🏆 ${match.players[myIdx].fullName} ने सही शब्द "${word.label}" पहचाना! मैच पूरा हुआ!`,
+            }),
+            updatedAt: now,
+          },
+        };
+      }
+
+      const nextWordIdx = (state.wordIdx + 1 + Math.floor(Math.random() * 5)) % DRAW_WORD_BANK.length;
+      const nextDrawerSlot = (state.drawerSlot + 1) % match.players.length;
+      return {
+        updated: {
+          ...match,
+          players: updatedPlayers,
+          round: curRound + 1,
+          currentTurnAccId: match.players[nextDrawerSlot].accId,
+          boardState: JSON.stringify({
+            wordIdx: nextWordIdx,
+            drawerSlot: nextDrawerSlot,
+            strokes: [],
+            guesses: [
+              {
+                accId,
+                name: match.players[myIdx].fullName,
+                text: `✅ सही जवाब "${word.label}" (+50 अंक)!`,
+                correct: true,
+              },
+            ],
+            log: `🎨 राउंड ${curRound + 1}: अब ${match.players[nextDrawerSlot].fullName} चित्र बनाएंगे!`,
+          }),
+          updatedAt: now,
+        },
+      };
+    }
+  }
+
+  // =========================================================================
+  // REAL-TIME MIC GRAB SHOWDOWN (Live Reaction Buzzer + Answer)
+  // =========================================================================
+  if (match.gameType === 'mic_grab') {
+    const state = JSON.parse(match.boardState) as {
+      phase: 'ready' | 'open' | 'answering';
+      openedAt: number;
+      grabbedByAccId: string;
+      grabbedByName: string;
+      grabReactionMs: number;
+      qIdx: number;
+      log: string;
+    };
+
+    if (actionType === 'mic_grab_press') {
+      if (state.phase !== 'open') {
+        return { error: 'अभी माइक बज़र खुला नहीं है!' };
+      }
+      const reactionMs = state.openedAt > 0 ? Math.max(45, Date.now() - state.openedAt) : 450;
+      const updatedPlayers = match.players.map((p) =>
+        p.accId === accId ? { ...p, score: p.score + 10 } : p
+      );
+      return {
+        updated: {
+          ...match,
+          players: updatedPlayers,
+          currentTurnAccId: accId,
+          boardState: JSON.stringify({
+            ...state,
+            phase: 'answering',
+            grabbedByAccId: accId,
+            grabbedByName: match.players[myIdx].fullName,
+            grabReactionMs: reactionMs,
+            log: `⚡ ${match.players[myIdx].fullName} ने ${reactionMs}ms में माइक पकड़ा (+10)! जवाब दें...`,
+          }),
+          updatedAt: now,
+        },
+      };
+    }
+
+    if (actionType === 'mic_answer') {
+      if (state.phase !== 'answering' || state.grabbedByAccId !== accId) {
+        return { error: 'केवल माइक पकड़ने वाला खिलाड़ी जवाब दे सकता है।' };
+      }
+      const optIndex = Number(payload.optionIndex);
+      if (!Number.isInteger(optIndex) || optIndex < 0 || optIndex > 3) {
+        return { error: 'अमान्य विकल्प।' };
+      }
+      const isCorrect = QUIZ_ANSWER_INDICES[state.qIdx % QUIZ_ANSWER_INDICES.length] === optIndex;
+      const updatedPlayers = match.players.map((p) =>
+        p.accId === accId ? { ...p, score: p.score + (isCorrect ? 30 : 0) } : p
+      );
+
+      const curRound = match.round || 1;
+      const maxRounds = 4;
+      if (curRound >= maxRounds) {
+        const sorted = [...updatedPlayers].sort((a, b) => b.score - a.score);
+        return {
+          updated: {
+            ...match,
+            players: updatedPlayers,
+            status: 'finished',
+            winnerAccId: sorted[0]?.accId || accId,
+            boardState: JSON.stringify({
+              ...state,
+              phase: 'ready',
+              log: isCorrect
+                ? `🏆 ${match.players[myIdx].fullName} ने सही जवाब देकर (+30) शोडाउन जीता!`
+                : `🎤 अंतिम राउंड समाप्त! विजेता: ${sorted[0]?.fullName}`,
+            }),
+            updatedAt: now,
+          },
+        };
+      }
+
+      const nextQIdx = (state.qIdx + 1) % QUIZ_ANSWER_INDICES.length;
+      return {
+        updated: {
+          ...match,
+          players: updatedPlayers,
+          round: curRound + 1,
+          boardState: JSON.stringify({
+            phase: 'ready',
+            openedAt: 0,
+            grabbedByAccId: '',
+            grabbedByName: '',
+            grabReactionMs: 0,
+            qIdx: nextQIdx,
+            log: isCorrect
+              ? `✅ ${match.players[myIdx].fullName} ने सही जवाब दिया (+30)! राउंड ${curRound + 1} तैयार...`
+              : `❌ गलत जवाब! राउंड ${curRound + 1} बज़र तैयार हो रहा है...`,
+          }),
+          updatedAt: now,
+        },
+      };
+    }
+  }
+
   return { error: 'असमर्थित गेम एक्शन।' };
 }
 
 function maybeScheduleBotTurn(matchId: string): void {
   const match = matchesStore.find((m) => m.id === matchId);
   if (!match || match.status !== 'playing') return;
+
+  if (match.gameType === 'mic_grab') {
+    const state = JSON.parse(match.boardState) as { phase: string; grabbedByAccId: string };
+    if (state.phase === 'ready') {
+      scheduleMicRoundOpen(matchId);
+      return;
+    }
+  }
+
   const hasBot = match.players.some((p) => p.accId === BOT_ACC_ID);
   if (!hasBot) return;
+
+  let delayMs = 600;
+  if (match.gameType === 'mic_grab') {
+    const state = JSON.parse(match.boardState) as { phase: string; grabbedByAccId: string };
+    delayMs = state.phase === 'open' ? 1900 : 850;
+  } else if (match.gameType === 'draw_guess') {
+    const state = JSON.parse(match.boardState) as { drawerSlot: number };
+    const drawerAccId = match.players[state.drawerSlot % match.players.length]?.accId;
+    delayMs = drawerAccId === BOT_ACC_ID ? 650 : 2800;
+  }
 
   setTimeout(() => {
     const current = matchesStore.find((m) => m.id === matchId);
     if (!current || current.status !== 'playing') return;
 
-    let botResult: { updated?: MultiplayerGameMatch; error?: string } | null = null;
+    let botResult: { updated?: MultiplayerGameMatch; error?: string; skipBotDelay?: boolean } | null = null;
     if (current.gameType === 'tictactoe' && current.currentTurnAccId === BOT_ACC_ID) {
       const state = JSON.parse(current.boardState) as { cells: (string | null)[] };
-      const empties = state.cells.map((v, i) => (v === null ? i : -1)).filter((i) => i !== -1);
-      if (empties.length > 0) {
-        const pick = empties[Math.floor(Math.random() * empties.length)];
+      const botIdx = current.players.findIndex((p) => p.accId === BOT_ACC_ID);
+      const botSym = botIdx === 0 ? 'X' : 'O';
+      const oppSym = botSym === 'X' ? 'O' : 'X';
+      const pick = pickSmartTttCell(state.cells, botSym, oppSym);
+      if (pick >= 0) {
         botResult = applyMatchAction(current, BOT_ACC_ID, 'ttt_move', { cellIndex: pick });
       }
     } else if (current.gameType === 'ludo_sprint' && current.currentTurnAccId === BOT_ACC_ID) {
@@ -609,7 +1076,7 @@ function maybeScheduleBotTurn(matchId: string): void {
       const botAns = state.answers[BOT_ACC_ID] || [];
       if (botAns.length < QUIZ_ANSWER_INDICES.length) {
         const qIdx = botAns.length;
-        const guess = Math.random() < 0.7 ? QUIZ_ANSWER_INDICES[qIdx] : Math.floor(Math.random() * 4);
+        const guess = Math.random() < 0.72 ? QUIZ_ANSWER_INDICES[qIdx] : Math.floor(Math.random() * 4);
         botResult = applyMatchAction(current, BOT_ACC_ID, 'quiz_answer', { optionIndex: guess });
       }
     } else if (current.gameType === 'whos_spy') {
@@ -629,17 +1096,211 @@ function maybeScheduleBotTurn(matchId: string): void {
           botResult = applyMatchAction(current, BOT_ACC_ID, 'spy_vote', { targetAccId: target.accId });
         }
       }
+    } else if (current.gameType === 'draw_guess') {
+      const state = JSON.parse(current.boardState) as {
+        wordIdx: number;
+        drawerSlot: number;
+        strokes: DrawStrokeSegment[];
+        guesses: { accId: string }[];
+      };
+      const drawerAccId = current.players[state.drawerSlot % current.players.length]?.accId;
+      const word = DRAW_WORD_BANK[state.wordIdx % DRAW_WORD_BANK.length];
+      if (drawerAccId === BOT_ACC_ID) {
+        const template = getBotShapeStrokes(word.id);
+        const curLen = (state.strokes || []).length;
+        if (curLen < template.length) {
+          botResult = applyMatchAction(current, BOT_ACC_ID, 'draw_stroke', {
+            segment: template[curLen],
+          });
+        }
+      } else if ((state.strokes || []).length >= 5) {
+        // When human drew enough strokes, AI tries guessing (small chance correct so human gets drawer points!)
+        const sampleGuesses = ['Star', 'House', 'Sun', 'Tree', 'Car', word.aliases[0]];
+        const pickGuess = Math.random() < 0.35 ? word.aliases[0] : sampleGuesses[Math.floor(Math.random() * sampleGuesses.length)];
+        botResult = applyMatchAction(current, BOT_ACC_ID, 'draw_guess', { guess: pickGuess });
+      }
+    } else if (current.gameType === 'mic_grab') {
+      const state = JSON.parse(current.boardState) as {
+        phase: 'ready' | 'open' | 'answering';
+        grabbedByAccId: string;
+        qIdx: number;
+      };
+      if (state.phase === 'open') {
+        botResult = applyMatchAction(current, BOT_ACC_ID, 'mic_grab_press', {});
+      } else if (state.phase === 'answering' && state.grabbedByAccId === BOT_ACC_ID) {
+        const qAns = QUIZ_ANSWER_INDICES[state.qIdx % QUIZ_ANSWER_INDICES.length];
+        const opt = Math.random() < 0.68 ? qAns : Math.floor(Math.random() * 4);
+        botResult = applyMatchAction(current, BOT_ACC_ID, 'mic_answer', { optionIndex: opt });
+      }
     }
 
     if (botResult?.updated) {
       matchesStore = matchesStore.map((m) => (m.id === matchId ? botResult!.updated! : m));
       schedulePersist();
-      broadcastMatches();
+      broadcastMatches(botResult.updated);
       if (botResult.updated.status === 'playing') {
         maybeScheduleBotTurn(matchId);
       }
     }
-  }, 550);
+  }, delayMs);
+}
+
+function createFreshMatch(
+  gameType: MultiplayerGameType,
+  accId: string,
+  fullName: string,
+  level: number,
+  avatarUrl: string,
+  withBot = false
+): MultiplayerGameMatch {
+  const meta = GAME_META[gameType];
+  const matchId = `gm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const now = new Date().toISOString();
+
+  const players: GamePlayerState[] = [
+    {
+      accId,
+      fullName,
+      level: Number.isFinite(level) && level > 0 ? level : 1,
+      score: 0,
+      position: 0,
+      ready: true,
+      avatarUrl,
+    },
+  ];
+
+  if (withBot) {
+    players.push({
+      accId: BOT_ACC_ID,
+      fullName: 'ACC Live Bot 🤖',
+      level: 5,
+      score: 0,
+      position: 0,
+      ready: true,
+      avatarUrl: '',
+    });
+  }
+
+  let boardState = buildInitialBoardState(gameType);
+  if (gameType === 'whos_spy' && players.length >= 2) {
+    const parsed = JSON.parse(boardState);
+    parsed.spySlot = Math.floor(Math.random() * players.length);
+    boardState = JSON.stringify(parsed);
+  }
+
+  return {
+    id: matchId,
+    gameType,
+    title: `${meta.title} #${matchId.slice(-4).toUpperCase()}`,
+    hostAccId: accId,
+    hostName: fullName,
+    status: players.length >= 2 ? 'playing' : 'waiting',
+    maxPlayers: meta.maxPlayers,
+    entryCoins: 0,
+    prizeXp: meta.prizeXp,
+    prizeCoins: meta.prizeCoins,
+    players,
+    currentTurnAccId: accId,
+    boardState,
+    round: 1,
+    chat: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function attachGamesWebSocket(httpServer: http.Server): WebSocketServer {
+  const wss = new WebSocketServer({ noServer: true });
+
+  httpServer.on('upgrade', (req, socket, head) => {
+    const reqUrl = req.url || '';
+    if (!reqUrl.startsWith('/ws/games')) {
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws) => {
+    wsClients.add(ws);
+    try {
+      ws.send(
+        JSON.stringify({
+          type: 'matches:sync',
+          matches: getSortedMatches(),
+          onlineCount: Math.max(1, wsClients.size),
+        })
+      );
+      broadcastPresence();
+    } catch {
+      // ignore closed socket
+    }
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString()) as {
+          type?: string;
+          matchId?: string;
+          accId?: string;
+          actionType?: string;
+          payload?: Record<string, unknown>;
+          text?: string;
+          name?: string;
+        };
+        if (msg.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+          return;
+        }
+        if (msg.type === 'match:action' && msg.matchId && msg.accId && msg.actionType) {
+          const match = matchesStore.find((m) => m.id === msg.matchId);
+          if (!match) return;
+          const result = applyMatchAction(match, msg.accId, msg.actionType, msg.payload || {});
+          if (result.updated) {
+            matchesStore = matchesStore.map((m) => (m.id === msg.matchId ? result.updated! : m));
+            schedulePersist();
+            broadcastMatches(result.updated);
+            if (result.updated.status === 'playing' && !result.skipBotDelay) {
+              maybeScheduleBotTurn(msg.matchId);
+            }
+          }
+          return;
+        }
+        if (msg.type === 'match:chat' && msg.matchId && msg.accId && msg.text) {
+          const match = matchesStore.find((m) => m.id === msg.matchId);
+          if (!match) return;
+          const chatItem: MatchChatMessage = {
+            id: `mc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            accId: msg.accId.slice(0, 64),
+            name: (msg.name || 'Player').slice(0, 80),
+            text: msg.text.trim().slice(0, 140),
+            timestamp: new Date().toISOString(),
+          };
+          if (!chatItem.text) return;
+          const updated: MultiplayerGameMatch = {
+            ...match,
+            chat: [...(match.chat || []).slice(-24), chatItem],
+            updatedAt: new Date().toISOString(),
+          };
+          matchesStore = matchesStore.map((m) => (m.id === msg.matchId ? updated : m));
+          schedulePersist();
+          broadcastMatches(updated);
+        }
+      } catch {
+        // ignore malformed ws frame
+      }
+    });
+
+    ws.on('close', () => {
+      wsClients.delete(ws);
+      broadcastPresence();
+    });
+    ws.on('error', () => {
+      wsClients.delete(ws);
+    });
+  });
+
+  return wss;
 }
 
 export function createGamesRouter(): express.Router {
@@ -660,10 +1321,7 @@ export function createGamesRouter(): express.Router {
   }, 10 * 60 * 1000).unref?.();
 
   router.get('/matches', (_req: Request, res: Response) => {
-    const sorted = [...matchesStore]
-      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt))
-      .slice(0, 40);
-    res.json({ ok: true, matches: sorted });
+    res.json({ ok: true, matches: getSortedMatches(), onlineCount: Math.max(1, wsClients.size) });
   });
 
   router.get('/stream', (req: Request, res: Response) => {
@@ -674,11 +1332,7 @@ export function createGamesRouter(): express.Router {
     res.flushHeaders?.();
 
     sseClients.add(res);
-
-    const sorted = [...matchesStore]
-      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt))
-      .slice(0, 40);
-    res.write(`data: ${JSON.stringify({ type: 'matches', matches: sorted })}\n\n`);
+    res.write(`data: ${JSON.stringify({ type: 'matches', matches: getSortedMatches() })}\n\n`);
 
     const keepAlive = setInterval(() => {
       try {
@@ -694,6 +1348,75 @@ export function createGamesRouter(): express.Router {
     });
   });
 
+  router.post('/quick-match', (req: Request, res: Response) => {
+    const gameType = req.body?.gameType as MultiplayerGameType;
+    const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().slice(0, 64) : '';
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 120) : 'Player';
+    const level = Number(req.body?.level || 1);
+    const avatarUrl = typeof req.body?.avatarUrl === 'string' ? req.body.avatarUrl.slice(0, 100000) : '';
+    const withBot = Boolean(req.body?.withBot);
+
+    if (!gameType || !GAME_META[gameType] || !accId) {
+      res.status(400).json({ ok: false, error: 'अमान्य गेम प्रकार या खिलाड़ी ID।' });
+      return;
+    }
+
+    if (!withBot) {
+      // Try pairing into an existing waiting room for this gameType
+      const openIdx = matchesStore.findIndex(
+        (m) =>
+          m.gameType === gameType &&
+          m.status === 'waiting' &&
+          m.players.length < m.maxPlayers &&
+          !m.players.some((p) => p.accId === accId)
+      );
+      if (openIdx !== -1) {
+        const target = matchesStore[openIdx];
+        const nextPlayers: GamePlayerState[] = [
+          ...target.players,
+          {
+            accId,
+            fullName,
+            level: Number.isFinite(level) && level > 0 ? level : 1,
+            score: 0,
+            position: 0,
+            ready: true,
+            avatarUrl,
+          },
+        ];
+        let nextBoardState = target.boardState;
+        if (target.gameType === 'whos_spy') {
+          const parsed = JSON.parse(target.boardState);
+          parsed.spySlot = Math.floor(Math.random() * nextPlayers.length);
+          nextBoardState = JSON.stringify(parsed);
+        }
+        const updated: MultiplayerGameMatch = {
+          ...target,
+          players: nextPlayers,
+          status: 'playing',
+          currentTurnAccId: target.players[0].accId,
+          boardState: nextBoardState,
+          updatedAt: new Date().toISOString(),
+        };
+        matchesStore = matchesStore.map((m) => (m.id === updated.id ? updated : m));
+        schedulePersist();
+        broadcastMatches(updated);
+        maybeScheduleBotTurn(updated.id);
+        res.json({ ok: true, match: updated, paired: true });
+        return;
+      }
+    }
+
+    const newMatch = createFreshMatch(gameType, accId, fullName, level, avatarUrl, withBot);
+    matchesStore = [newMatch, ...matchesStore].slice(0, 60);
+    schedulePersist();
+    broadcastMatches(newMatch);
+    if (newMatch.status === 'playing') {
+      maybeScheduleBotTurn(newMatch.id);
+    }
+    res.json({ ok: true, match: newMatch, paired: false });
+  });
+
   router.post('/create', (req: Request, res: Response) => {
     const gameType = req.body?.gameType as MultiplayerGameType;
     const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().slice(0, 64) : '';
@@ -706,42 +1429,10 @@ export function createGamesRouter(): express.Router {
       return;
     }
 
-    const meta = GAME_META[gameType];
-    const matchId = `gm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const now = new Date().toISOString();
-
-    const newMatch: MultiplayerGameMatch = {
-      id: matchId,
-      gameType,
-      title: `${meta.title} #${matchId.slice(-4).toUpperCase()}`,
-      hostAccId: accId,
-      hostName: fullName,
-      status: 'waiting',
-      maxPlayers: meta.maxPlayers,
-      entryCoins: 0,
-      prizeXp: meta.prizeXp,
-      prizeCoins: meta.prizeCoins,
-      players: [
-        {
-          accId,
-          fullName,
-          level: Number.isFinite(level) && level > 0 ? level : 1,
-          score: 0,
-          position: 0,
-          ready: true,
-          avatarUrl,
-        },
-      ],
-      currentTurnAccId: accId,
-      boardState: buildInitialBoardState(gameType),
-      round: 1,
-      createdAt: now,
-      updatedAt: now,
-    };
-
+    const newMatch = createFreshMatch(gameType, accId, fullName, level, avatarUrl, false);
     matchesStore = [newMatch, ...matchesStore].slice(0, 60);
     schedulePersist();
-    broadcastMatches();
+    broadcastMatches(newMatch);
     res.json({ ok: true, match: newMatch });
   });
 
@@ -799,7 +1490,10 @@ export function createGamesRouter(): express.Router {
 
     matchesStore = matchesStore.map((m) => (m.id === matchId ? updated : m));
     schedulePersist();
-    broadcastMatches();
+    broadcastMatches(updated);
+    if (updated.status === 'playing') {
+      maybeScheduleBotTurn(matchId);
+    }
     res.json({ ok: true, match: updated });
   });
 
@@ -850,7 +1544,7 @@ export function createGamesRouter(): express.Router {
     };
     matchesStore = matchesStore.map((m) => (m.id === matchId ? updated : m));
     schedulePersist();
-    broadcastMatches();
+    broadcastMatches(updated);
     maybeScheduleBotTurn(matchId);
     res.json({ ok: true, match: updated });
   });
@@ -874,8 +1568,78 @@ export function createGamesRouter(): express.Router {
     };
     matchesStore = matchesStore.map((m) => (m.id === matchId ? updated : m));
     schedulePersist();
-    broadcastMatches();
+    broadcastMatches(updated);
     maybeScheduleBotTurn(matchId);
+    res.json({ ok: true, match: updated });
+  });
+
+  router.post('/:id/rematch', (req: Request, res: Response) => {
+    const matchId = String(req.params.id || '').trim();
+    const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().slice(0, 64) : '';
+    const match = matchesStore.find((m) => m.id === matchId);
+    if (!match) {
+      res.status(404).json({ ok: false, error: 'मैच नहीं मिला।' });
+      return;
+    }
+    if (!match.players.some((p) => p.accId === accId)) {
+      res.status(403).json({ ok: false, error: 'आप इस मैच में नहीं हैं।' });
+      return;
+    }
+    const freshBoard = buildInitialBoardState(match.gameType);
+    const resetPlayers = match.players.map((p) => ({ ...p, score: 0, position: 0 }));
+    const nextStarter = resetPlayers[Math.floor(Math.random() * resetPlayers.length)]?.accId || resetPlayers[0].accId;
+
+    let finalBoard = freshBoard;
+    if (match.gameType === 'whos_spy') {
+      const parsed = JSON.parse(freshBoard);
+      parsed.spySlot = Math.floor(Math.random() * resetPlayers.length);
+      finalBoard = JSON.stringify(parsed);
+    }
+
+    const updated: MultiplayerGameMatch = {
+      ...match,
+      status: resetPlayers.length >= 2 ? 'playing' : 'waiting',
+      players: resetPlayers,
+      currentTurnAccId: nextStarter,
+      winnerAccId: '',
+      boardState: finalBoard,
+      round: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    matchesStore = matchesStore.map((m) => (m.id === matchId ? updated : m));
+    schedulePersist();
+    broadcastMatches(updated);
+    if (updated.status === 'playing') {
+      maybeScheduleBotTurn(matchId);
+    }
+    res.json({ ok: true, match: updated });
+  });
+
+  router.post('/:id/chat', (req: Request, res: Response) => {
+    const matchId = String(req.params.id || '').trim();
+    const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().slice(0, 64) : '';
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : 'Player';
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 140) : '';
+    const match = matchesStore.find((m) => m.id === matchId);
+    if (!match || !text || !accId) {
+      res.status(400).json({ ok: false, error: 'अमान्य चैट संदेश।' });
+      return;
+    }
+    const chatItem: MatchChatMessage = {
+      id: `mc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      accId,
+      name,
+      text,
+      timestamp: new Date().toISOString(),
+    };
+    const updated: MultiplayerGameMatch = {
+      ...match,
+      chat: [...(match.chat || []).slice(-24), chatItem],
+      updatedAt: new Date().toISOString(),
+    };
+    matchesStore = matchesStore.map((m) => (m.id === matchId ? updated : m));
+    schedulePersist();
+    broadcastMatches(updated);
     res.json({ ok: true, match: updated });
   });
 
@@ -902,8 +1666,8 @@ export function createGamesRouter(): express.Router {
 
     matchesStore = matchesStore.map((m) => (m.id === matchId ? result.updated! : m));
     schedulePersist();
-    broadcastMatches();
-    if (result.updated.status === 'playing') {
+    broadcastMatches(result.updated);
+    if (result.updated.status === 'playing' && !result.skipBotDelay) {
       maybeScheduleBotTurn(matchId);
     }
     res.json({ ok: true, match: result.updated });
@@ -911,3 +1675,30 @@ export function createGamesRouter(): express.Router {
 
   return router;
 }
+
+export function createRoomLinkedMatch(params: {
+  gameType: MultiplayerGameType;
+  accId: string;
+  fullName: string;
+  level: number;
+  avatarUrl?: string;
+  withBot?: boolean;
+}): MultiplayerGameMatch | null {
+  if (!params.gameType || !GAME_META[params.gameType] || !params.accId) return null;
+  const newMatch = createFreshMatch(
+    params.gameType,
+    params.accId,
+    params.fullName || 'Player',
+    params.level || 1,
+    params.avatarUrl || '',
+    Boolean(params.withBot)
+  );
+  matchesStore = [newMatch, ...matchesStore].slice(0, 60);
+  schedulePersist();
+  broadcastMatches(newMatch);
+  if (newMatch.status === 'playing') {
+    maybeScheduleBotTurn(newMatch.id);
+  }
+  return newMatch;
+}
+

@@ -487,35 +487,35 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       ref={headerRef}
-      className={`relative ${mobileMenuOpen ? 'z-[75]' : 'z-[70]'} w-full shrink-0 shadow-md bg-[#2874f0] select-none`}
+      className={`relative ${mobileMenuOpen ? 'z-[75]' : 'z-[70]'} w-full shrink-0 shadow-[0_6px_28px_rgba(15,7,40,0.32)] bg-[#16083b] select-none`}
     >
-      {/* Top Announcement Bar (Desktop/Tablet only) */}
+      {/* Top Announcement Ribbon (Desktop/Tablet for visitors — sleek unified dark glass) */}
       {!currentUser && (
-      <div className="hidden sm:block bg-[#ffe500] text-[#212121] text-xs font-semibold py-0.5 px-4 overflow-hidden border-b border-yellow-400 select-none">
-        <div className="flex items-center justify-between gap-2 max-w-7xl mx-auto w-full">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1 bg-violet-700 text-white px-2 py-0.5 rounded-md text-[10px] font-black shadow-xs">
-              <Zap className="w-3 h-3 text-yellow-300 fill-yellow-300" />
-              <span>ACC GAMING INDIA</span>
+      <div className="hidden sm:block bg-gradient-to-r from-[#0b041f] via-[#1a0b3b] to-[#0b041f] text-slate-100 text-xs font-semibold py-1 px-4 overflow-hidden border-b border-violet-400/20 select-none">
+        <div className="flex items-center justify-between gap-3 max-w-7xl mx-auto w-full">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 px-2 py-0.5 rounded-md text-[10px] font-black shadow-xs">
+              <Zap className="w-3 h-3 text-slate-950 fill-slate-950" />
+              <span className="whitespace-nowrap">ACC GAMING INDIA</span>
             </div>
-            <div className="hidden md:flex items-center gap-1 text-[11px] font-black text-slate-900 bg-black/10 px-2 py-0.5 rounded-md">
-              <span>{websiteFeatures[featureIndex].title}:</span>
-              <span className="font-semibold text-slate-800">{websiteFeatures[featureIndex].tag}</span>
+            <div className="hidden md:flex items-center gap-1.5 text-[11px] font-bold text-amber-200 bg-white/8 border border-white/10 px-2 py-0.5 rounded-md">
+              <span className="text-white">{websiteFeatures[featureIndex].title}:</span>
+              <span className="font-medium text-cyan-200">{websiteFeatures[featureIndex].tag}</span>
             </div>
           </div>
 
-          <div className="overflow-hidden whitespace-nowrap text-[11px] text-[#212121] font-bold tracking-tight flex-1">
+          <div className="overflow-hidden whitespace-nowrap text-[11px] text-amber-200/95 font-bold tracking-tight flex-1">
             <span className="inline-block animate-marquee">
               🎮 ACC GAMING INDIA: 🎙️ लाइव वॉइस रूम्स | 🕵️ Who&apos;s the Spy | 🚀 Space Werewolf | 🎲 Ludo | 🎯 Bingo | 🎤 Mic Grab | 🎁 फ्री गेमिंग रजिस्ट्रेशन (₹0) | 💼 SWIS / TWIS के लिए असली प्लेटफॉर्म accindia.github.io पर जाएं!
             </span>
           </div>
 
-          <div className="flex items-center gap-1 text-[10px] text-[#212121] font-bold shrink-0">
+          <div className="flex items-center gap-1 text-[10px] font-bold shrink-0">
             <a
               href="https://accindia.github.io"
               target="_blank"
               rel="noopener noreferrer"
-              className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-0.5 rounded-md font-bold shadow-xs"
+              className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:brightness-110 text-white px-2.5 py-0.5 rounded-md font-black shadow-xs border border-emerald-300/40 whitespace-nowrap transition"
             >
               SWIS/TWIS ↗ accindia.github.io
             </a>
@@ -524,70 +524,79 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
       )}
 
-      {/* 1. UNIFIED COMPACT BRAND + ACTION HEADER (ACC GAMING INDIA) */}
-      <div className="bg-gradient-to-r from-[#311068] via-[#5b21b6] to-[#1e3a8a] text-white w-full border-b border-purple-400/30 shadow-xs select-none">
-        <div className="max-w-7xl mx-auto px-1.5 sm:px-4 py-1 sm:py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 w-full">
-          {/* Top Brand + Clock + Quick Actions */}
-          <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto min-w-0">
-            <div 
+      {/* 1. UNIFIED ROYAL GLASS BRAND + ACTION HEADER (ACC GAMING INDIA — Never Truncated) */}
+      <div className="relative bg-gradient-to-r from-[#16083b] via-[#2e1065] to-[#172554] text-white w-full border-b border-violet-300/20 shadow-sm select-none overflow-hidden">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
+        <div className="max-w-7xl mx-auto px-2 sm:px-4 py-1.5 sm:py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 w-full">
+          {/* Brand Lockup + Right Utility Cluster */}
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 w-full sm:w-auto min-w-0">
+            <div
               onClick={() => setActiveWindow('home')}
-              className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer group select-none min-w-0"
+              className="flex items-center gap-1.5 sm:gap-2.5 cursor-pointer group select-none min-w-0 flex-1 sm:flex-initial"
               title="ACC GAMING INDIA - होम & वॉइस रूम्स"
             >
-              <AccLogo size="custom" className="w-7 h-7 sm:w-10 sm:h-10 group-hover:scale-105 drop-shadow-md shrink-0 transition-transform" />
+              <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-400/50 via-fuchsia-400/40 to-cyan-300/50 shadow-[0_0_16px_rgba(251,191,36,0.28)] shrink-0">
+                <AccLogo
+                  spin3d
+                  orbitRings={false}
+                  size="custom"
+                  className="w-8 h-8 sm:w-10 sm:h-10 group-hover:scale-105 shrink-0 transition-transform"
+                />
+              </div>
               <div className="flex flex-col justify-center min-w-0">
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <span className="font-display font-black text-xs sm:text-base md:text-lg tracking-tight text-white leading-none truncate">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="acc-brand-3d-header font-display font-black text-[12px] xs:text-sm sm:text-base md:text-lg tracking-tight leading-snug truncate">
                     ACC GAMING INDIA
                   </span>
-                  <span className="bg-gradient-to-r from-orange-500 via-white to-emerald-500 text-slate-950 font-black text-[8px] sm:text-[9px] px-1 sm:px-1.5 py-0.2 rounded-full uppercase shrink-0 border border-white/80">
+                  <span className="hidden xs:inline-flex items-center gap-0.5 bg-gradient-to-r from-orange-500 via-white to-emerald-500 text-slate-950 font-black text-[8px] sm:text-[9px] px-1.5 py-0.2 rounded-full uppercase shrink-0 border border-white/90 shadow-xs">
                     🇮🇳 INDIA
                   </span>
                 </div>
-                <div className="flex items-center gap-1 text-[8.5px] sm:text-[11px] text-[#ffe500] font-bold leading-none mt-0.5 truncate">
-                  <span>🎮 Party Games &amp; Live Voice Rooms</span>
+                <div className="flex items-center gap-1 text-[9px] sm:text-[11px] text-amber-200/95 font-bold leading-snug mt-0.5 min-w-0">
+                  <span className="truncate">🎮 Party Games &amp; Live Voice Rooms</span>
                 </div>
               </div>
             </div>
 
-            {/* Compact Right Utility Cluster (Always Visible on Mobile + Desktop) */}
+            {/* Compact Right Utility Cluster (Panchang, Greeting, Bell, Mobile Drawer) */}
             <div className="flex items-center gap-1 shrink-0">
               {/* Panchang / Clock */}
               <button
                 type="button"
                 onClick={() => setShowPanchangModal(true)}
-                className="flex items-center gap-1 bg-[#124299] hover:bg-[#154bb0] text-amber-300 font-black text-[9px] sm:text-[11px] px-1.5 sm:px-2.5 py-1 rounded-lg border border-blue-300/30 cursor-pointer shrink-0"
+                className="flex items-center gap-1 bg-white/10 hover:bg-white/20 text-amber-200 font-black text-[9.5px] sm:text-[11px] px-1.5 sm:px-2.5 py-1.5 rounded-xl border border-white/15 backdrop-blur-xs cursor-pointer shrink-0 transition"
                 title="आज का सम्पूर्ण पंचांग व लाइव समय"
               >
-                <Clock className="w-3 h-3 text-yellow-300 shrink-0" />
+                <Clock className="w-3 h-3 text-amber-300 shrink-0" />
                 <HeaderClockText />
-                <span>🕉️ पंचांग</span>
+                <span className="hidden xs:inline leading-snug">🕉️ पंचांग</span>
+                <span className="xs:hidden leading-snug">🕉️</span>
               </button>
 
               {/* Welcome Greeting */}
               <button
                 type="button"
                 onClick={() => setShowWelcomeModal(true)}
-                className="flex items-center gap-1 bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 px-1.5 sm:px-2 py-1 rounded-lg font-black text-[9px] sm:text-[10.5px] border border-amber-200 cursor-pointer shrink-0"
+                className="flex items-center gap-1 bg-gradient-to-b from-amber-300 to-amber-500 hover:brightness-105 text-slate-950 px-1.5 sm:px-2.5 py-1.5 rounded-xl font-black text-[9.5px] sm:text-[10.5px] border border-amber-200/90 shadow-xs cursor-pointer shrink-0 transition"
                 title="स्वागतम विंडो खोलें"
               >
                 {currentGreetingPeriod === 'morning' && <Sunrise className="w-3 h-3 text-slate-950" />}
                 {currentGreetingPeriod === 'afternoon' && <Sun className="w-3 h-3 text-slate-950" />}
                 {currentGreetingPeriod === 'evening' && <Sunset className="w-3 h-3 text-slate-950" />}
                 {currentGreetingPeriod === 'night' && <Moon className="w-3 h-3 text-slate-950" />}
-                <span className="hidden lg:inline leading-none">{GREETING_DETAILS[currentGreetingPeriod].titleHi}</span>
+                <span className="hidden lg:inline leading-snug">{GREETING_DETAILS[currentGreetingPeriod].titleHi}</span>
               </button>
 
               {/* Notification Bell */}
               <button
                 type="button"
                 onClick={() => setShowNotificationDrawer(true)}
-                className="relative p-1 sm:p-1.5 bg-[#124299] hover:bg-[#174fb5] text-white rounded-lg border border-blue-300/40 cursor-pointer shrink-0"
+                className="relative p-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl border border-white/15 backdrop-blur-xs cursor-pointer shrink-0 transition"
                 title={`सूचनाएं (${unreadChatCount})`}
               >
-                <Bell className="w-3.5 h-3.5 text-yellow-300" />
+                <Bell className="w-3.5 h-3.5 text-amber-300" />
                 {unreadChatCount > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-rose-600 text-white font-black text-[7.5px] min-w-[13px] h-[13px] flex items-center justify-center rounded-full border border-white">
+                  <span className="absolute -top-1 -right-1 bg-rose-600 text-white font-black text-[7.5px] min-w-[14px] h-[14px] flex items-center justify-center rounded-full border border-white">
                     {unreadChatCount}
                   </span>
                 )}
@@ -597,16 +606,16 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="sm:hidden p-1 text-white bg-blue-500 hover:bg-blue-400 rounded-lg border border-blue-300/40 flex items-center justify-center w-7 h-7 shrink-0 cursor-pointer"
+                className="sm:hidden p-1.5 text-white bg-white/15 hover:bg-white/25 rounded-xl border border-white/25 flex items-center justify-center w-7 h-7 shrink-0 cursor-pointer transition"
                 aria-label="मेनू खोलें"
               >
-                {mobileMenuOpen ? <X className="w-3.5 h-3.5 text-yellow-300" /> : <Menu className="w-3.5 h-3.5 text-white" />}
+                {mobileMenuOpen ? <X className="w-3.5 h-3.5 text-amber-300" /> : <Menu className="w-3.5 h-3.5 text-white" />}
               </button>
             </div>
           </div>
 
           {/* Account / Primary Controls Row (Unified Mobile & Desktop) */}
-          <div className="flex items-center justify-between sm:justify-end gap-1 sm:gap-1.5 w-full sm:w-auto min-w-0">
+          <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto min-w-0">
             {/* Quick Help Chat + PWA Controls */}
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -615,11 +624,11 @@ export const Header: React.FC<HeaderProps> = ({
                   if (currentUser) setShowAdminChatModal(true);
                   else setActiveWindow('login');
                 }}
-                className="flex items-center gap-1 bg-gradient-to-b from-emerald-500 to-teal-700 text-white px-1.5 sm:px-2 py-1 rounded-lg font-black text-[9.5px] sm:text-[10.5px] border border-emerald-300/50 cursor-pointer shrink-0"
+                className="flex items-center gap-1 bg-gradient-to-b from-emerald-500 to-teal-700 hover:brightness-110 text-white px-2 py-1.5 rounded-xl font-black text-[9.5px] sm:text-[10.5px] border border-emerald-300/40 shadow-xs cursor-pointer shrink-0 transition"
                 title="एडमिन व स्पॉन्सर चैट बॉक्स खोलें"
               >
                 <MessageCircle className="w-3 h-3 shrink-0" />
-                <span className="whitespace-nowrap leading-none">Help chat</span>
+                <span className="whitespace-nowrap leading-snug">Help chat</span>
               </button>
               <div className="hidden md:flex items-center gap-1">
                 <NotificationControlPill compact={true} />
@@ -628,10 +637,10 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
 
             {currentUser ? (
-              <div className="flex items-center gap-1 bg-[#124299]/90 border border-blue-400/40 rounded-lg p-0.5 pr-1 min-w-0 flex-1 sm:flex-initial justify-end">
+              <div className="flex items-center gap-1.5 bg-white/10 border border-white/20 backdrop-blur-xs rounded-xl p-0.5 pr-1.5 min-w-0 flex-1 sm:flex-initial justify-end">
                 <div
                   onClick={() => handleNavClick('idcard')}
-                  className="w-6 h-6 rounded-md bg-gradient-to-b from-[#fff777] to-[#e6cf00] text-[#1258c7] flex items-center justify-center font-black text-[9px] cursor-pointer overflow-hidden shrink-0 border border-yellow-200"
+                  className="w-6 h-6 rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center font-black text-[9px] cursor-pointer overflow-hidden shrink-0 border border-white/70"
                   title="डिजिटल ID कार्ड देखें"
                 >
                   {currentUser.avatarUrl ? (
@@ -642,13 +651,13 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
                 <div
                   onClick={() => setActiveWindow('dashboard')}
-                  className="flex flex-col text-left cursor-pointer min-w-0 leading-tight max-w-[115px] sm:max-w-[150px]"
+                  className="flex flex-col text-left cursor-pointer min-w-0 leading-snug max-w-[115px] sm:max-w-[155px]"
                   title={`${currentUser.fullName} (${currentUser.accId})`}
                 >
-                  <span className="text-[10px] sm:text-[11px] font-black text-yellow-300 truncate leading-none">
+                  <span className="text-[10px] sm:text-[11px] font-black text-amber-200 truncate leading-snug">
                     {currentUser.fullName}
                   </span>
-                  <span className="text-[8px] font-mono-acc text-cyan-200 font-bold truncate leading-none mt-0.5">
+                  <span className="text-[8px] font-mono-acc text-cyan-200 font-bold truncate leading-snug">
                     {currentUser.accId}
                   </span>
                 </div>
@@ -656,17 +665,17 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     type="button"
                     onClick={onOpenBgCustomizer}
-                    className="flex items-center gap-1 bg-indigo-950/90 hover:bg-indigo-900 text-amber-200 px-1.5 sm:px-2 py-1 rounded-md font-black text-[9.5px] sm:text-[10px] border border-indigo-400/50 cursor-pointer shrink-0"
+                    className="flex items-center gap-1 bg-white/15 hover:bg-white/25 text-amber-200 px-1.5 sm:px-2 py-1 rounded-lg font-black text-[9.5px] sm:text-[10px] border border-white/20 cursor-pointer shrink-0 transition"
                     title="थीम / स्क्रीन बैकग्राउंड बदलें"
                   >
                     <Palette className="w-3 h-3 text-amber-300" />
-                    <span className="hidden sm:inline whitespace-nowrap leading-none">थीम</span>
+                    <span className="hidden sm:inline whitespace-nowrap leading-snug">थीम</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="p-1 text-red-200 hover:text-white bg-red-600/35 hover:bg-red-600/60 rounded border border-red-400/35 shrink-0 cursor-pointer"
+                  className="p-1 text-rose-200 hover:text-white bg-rose-600/40 hover:bg-rose-600/75 rounded-lg border border-rose-300/35 shrink-0 cursor-pointer transition"
                   title="लॉगआउट करें"
                 >
                   <LogOut className="w-3 h-3" />
@@ -681,10 +690,10 @@ export const Header: React.FC<HeaderProps> = ({
                       ? onOpenGamingAuth('login', '🔑 गेमिंग लॉगिन')
                       : setActiveWindow('login')
                   }
-                  className="flex items-center gap-1 btn-premium-login text-white px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10px] sm:text-[11px] border-t border-white/40 cursor-pointer shrink-0"
+                  className="flex items-center gap-1 btn-premium-login text-white px-2 sm:px-2.5 py-1.5 rounded-xl font-black text-[10px] sm:text-[11px] border-t border-white/40 cursor-pointer shrink-0"
                 >
                   <LogIn className="w-3 h-3 text-cyan-200 shrink-0" />
-                  <span className="whitespace-nowrap leading-none">लॉगिन</span>
+                  <span className="whitespace-nowrap leading-snug">लॉगिन</span>
                 </button>
                 <button
                   type="button"
@@ -693,10 +702,10 @@ export const Header: React.FC<HeaderProps> = ({
                       ? onOpenGamingAuth('register', '🎮 फ्री गेमिंग रजिस्ट्रेशन')
                       : setActiveWindow('register')
                   }
-                  className="flex items-center gap-1 btn-rainbow-theme btn-rainbow-sheen text-white px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10px] sm:text-[11px] border-t border-white/50 cursor-pointer shrink-0"
+                  className="flex items-center gap-1 btn-rainbow-theme btn-rainbow-sheen text-white px-2 sm:px-2.5 py-1.5 rounded-xl font-black text-[10px] sm:text-[11px] border-t border-white/50 cursor-pointer shrink-0"
                 >
                   <Gamepad2 className="w-3 h-3 text-yellow-300 shrink-0" />
-                  <span className="whitespace-nowrap leading-none">फ्री जॉइन (₹0)</span>
+                  <span className="whitespace-nowrap leading-snug">फ्री जॉइन (₹0)</span>
                 </button>
               </div>
             )}
@@ -705,19 +714,19 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => setActiveWindow('admin')}
-              className="flex items-center gap-1 bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 px-2 py-1 rounded-lg font-black text-[10px] sm:text-[11px] border border-amber-200 cursor-pointer shrink-0"
+              className="flex items-center gap-1 bg-gradient-to-b from-amber-300 to-amber-500 hover:brightness-105 text-slate-950 px-2 py-1.5 rounded-xl font-black text-[10px] sm:text-[11px] border border-amber-200/90 shadow-xs cursor-pointer shrink-0 transition"
               title="Control (एडमिन कंट्रोल पैनल)"
             >
               <ShieldCheck className="w-3 h-3 text-slate-950 shrink-0" />
-              <span className="whitespace-nowrap leading-none font-display font-black">Control</span>
+              <span className="whitespace-nowrap leading-snug font-display font-black">Control</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* 2. SINGLE WIDE CLEAN NAVIGATION BAR — FULL CLEAR LABELS ON ALL SCREENS + 3D MORE MENU BUTTON */}
-      <div className="bg-gradient-to-b from-white to-slate-50 border-b-2 border-blue-200 px-1.5 sm:px-4 py-1.5 sm:py-2 shadow-xs w-full relative">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-1 sm:gap-2.5 w-full">
+      {/* 2. CLEAN FROSTED NAVIGATION STRIP — BALANCED LABELS & 3D MORE MENU */}
+      <div className="bg-white/95 backdrop-blur-md border-b border-violet-200/80 px-1.5 sm:px-4 py-1.5 sm:py-2 shadow-xs w-full relative">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2.5 w-full overflow-x-auto no-scrollbar pb-0.5">
           {primaryNavItems.map((item) => {
             const isActive = activeWindow === item.id;
             const isClubItem = item.id === 'club';
@@ -727,28 +736,28 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 title={item.label}
-                className={`group flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs md:text-sm rounded-xl font-black transition-all cursor-pointer active:translate-y-[2px] whitespace-nowrap shrink-0 sm:flex-1 sm:max-w-[210px] ${
+                className={`group flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-1.5 sm:py-2 text-[10.5px] sm:text-xs md:text-sm rounded-xl font-black transition-all cursor-pointer active:translate-y-[2px] whitespace-nowrap shrink-0 sm:flex-1 sm:max-w-[210px] ${
                   isActive
                     ? isClubItem
-                      ? 'bg-gradient-to-b from-violet-600 to-fuchsia-700 text-white border-t border-fuchsia-300 shadow-[0_3px_0_#6b21a8,0_4px_10px_rgba(126,34,206,0.3)]'
-                      : 'bg-gradient-to-b from-[#2874f0] to-[#1258c7] text-white border-t border-blue-300 shadow-[0_3px_0_#0f3d8a,0_4px_10px_rgba(40,116,240,0.3)]'
+                      ? 'bg-gradient-to-b from-violet-600 to-fuchsia-700 text-white border-t border-fuchsia-300 shadow-[0_3px_0_#6b21a8,0_4px_12px_rgba(126,34,206,0.32)]'
+                      : 'bg-gradient-to-b from-[#2e1065] via-[#4c1d95] to-[#1e3a8a] text-white border-t border-violet-300/60 shadow-[0_3px_0_#1e1b4b,0_4px_12px_rgba(76,29,149,0.32)]'
                     : isClubItem
-                    ? 'bg-gradient-to-b from-violet-50 to-fuchsia-100 text-violet-900 hover:text-violet-700 border border-violet-300 shadow-[0_2px_0_#d8b4fe]'
-                    : 'bg-gradient-to-b from-white to-slate-100 text-slate-800 hover:text-[#2874f0] border border-slate-300 shadow-[0_2px_0_#cbd5e1]'
+                    ? 'bg-gradient-to-b from-violet-50 to-fuchsia-100/90 text-violet-900 hover:text-violet-700 border border-violet-300/80 shadow-[0_2px_0_#ddd6fe]'
+                    : 'bg-gradient-to-b from-white to-slate-100 text-slate-800 hover:text-violet-800 border border-slate-300/90 shadow-[0_2px_0_#cbd5e1]'
                 }`}
               >
                 <span
                   className={`flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 sm:[&>svg]:w-4 sm:[&>svg]:h-4 ${
                     isActive
-                      ? 'text-yellow-300'
+                      ? 'text-amber-300'
                       : isClubItem
                       ? 'text-violet-600'
-                      : 'text-[#2874f0]'
+                      : 'text-violet-700'
                   }`}
                 >
                   {item.icon}
                 </span>
-                <span className="leading-none whitespace-nowrap">{item.label}</span>
+                <span className="leading-snug whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}
@@ -758,15 +767,15 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setMoreMenuOpen(!moreMenuOpen)}
             aria-expanded={moreMenuOpen}
-            className={`group relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-5 py-1.5 sm:py-2 text-[11px] sm:text-xs md:text-sm rounded-xl font-black transition-all cursor-pointer whitespace-nowrap shrink-0 ml-auto border-t-2 border-x ${
+            className={`group relative flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-5 py-1.5 sm:py-2 text-[10.5px] sm:text-xs md:text-sm rounded-xl font-black transition-all cursor-pointer whitespace-nowrap shrink-0 ml-auto border-t-2 border-x ${
               isMoreItemActive || moreMenuOpen
                 ? 'bg-gradient-to-b from-orange-400 via-amber-500 to-orange-600 text-slate-950 border-yellow-100 border-x-amber-600 translate-y-[2px] shadow-[0_1px_0_#9a3412,0_3px_10px_rgba(234,88,12,0.45)] ring-2 ring-amber-300'
-                : 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border-yellow-100 border-x-amber-500 shadow-[0_4px_0_#b45309,0_6px_14px_rgba(245,158,11,0.38)] hover:brightness-105 active:translate-y-[3px] active:shadow-[0_1px_0_#b45309]'
+                : 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border-yellow-100 border-x-amber-500 shadow-[0_4px_0_#b45309,0_6px_14px_rgba(245,158,11,0.35)] hover:brightness-105 active:translate-y-[3px] active:shadow-[0_1px_0_#b45309]'
             }`}
             title="बाकी सभी सुविधाएं व मेनू खोलें (More Menu)"
           >
             <MoreHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-950 shrink-0 stroke-[2.5]" />
-            <span className="leading-none whitespace-nowrap tracking-wide">More</span>
+            <span className="leading-snug whitespace-nowrap tracking-wide">More</span>
             <ChevronDown
               className={`w-3.5 h-3.5 text-slate-950 shrink-0 stroke-[2.75] transition-transform duration-200 ${
                 moreMenuOpen ? 'rotate-180' : ''

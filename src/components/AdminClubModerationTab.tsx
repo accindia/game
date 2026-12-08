@@ -28,7 +28,6 @@ interface AdminClubModerationTabProps {
 }
 
 export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ onActionSuccess }) => {
-  const [rooms, setRooms] = useState<PartyRoom[]>([]);
   const [matches, setMatches] = useState<MultiplayerGameMatch[]>([]);
   const [players, setPlayers] = useState<PlayerProfile[]>([]);
   const [subTab, setSubTab] = useState<'rooms' | 'matches' | 'players' | 'webrtc'>('rooms');
@@ -50,11 +49,40 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
   const [turnUser, setTurnUser] = useState<string>(siteConfig.webrtcTurnUsername || '');
   const [turnCred, setTurnCred] = useState<string>(siteConfig.webrtcTurnCredential || '');
 
+  const [wsRooms, setWsRooms] = useState<PartyRoom[]>([]);
+  const [fsRooms, setFsRooms] = useState<PartyRoom[]>([]);
+  const rooms = React.useMemo(() => {
+    const map = new Map<string, PartyRoom>();
+    wsRooms.forEach((r) => map.set(r.id, r));
+    fsRooms.forEach((r) => {
+      if (!map.has(r.id)) map.set(r.id, r);
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+    );
+  }, [wsRooms, fsRooms]);
+
   useEffect(() => {
-    const unsubRooms = ClubService.subscribeToAllPartyRooms(setRooms);
+    const fetchLiveWsRooms = async () => {
+      try {
+        const resp = await fetch('/api/voice/rooms?all=1');
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data?.ok && Array.isArray(data.rooms)) {
+            setWsRooms(data.rooms);
+          }
+        }
+      } catch {
+        // fallback to Firestore rooms only
+      }
+    };
+    fetchLiveWsRooms();
+    const timer = setInterval(fetchLiveWsRooms, 5000);
+    const unsubRooms = ClubService.subscribeToAllPartyRooms(setFsRooms);
     const unsubMatches = ClubService.subscribeToGameMatches(setMatches);
     const unsubPlayers = ClubService.subscribeToAllPlayerProfiles(setPlayers);
     return () => {
+      clearInterval(timer);
       unsubRooms();
       unsubMatches();
       unsubPlayers();
@@ -74,6 +102,20 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
   };
 
   const handleToggleRoomLock = async (room: PartyRoom) => {
+    const isWsRoom = room.id.startsWith('room_') && wsRooms.some((r) => r.id === room.id);
+    if (isWsRoom) {
+      const resp = await fetch(`/api/voice/rooms/${encodeURIComponent(room.id)}/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminOverride: true, patch: { isLocked: !room.isLocked } }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.room) setWsRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
+        onActionSuccess(`रूम "${room.title}" को ${!room.isLocked ? 'लॉक' : 'अनलॉक'} किया गया।`);
+      }
+      return;
+    }
     const ok = await ClubService.adminToggleRoomLock(room, !room.isLocked);
     if (ok) {
       onActionSuccess(`रूम "${room.title}" को ${!room.isLocked ? 'लॉक' : 'अनलॉक'} किया गया।`);
@@ -81,6 +123,20 @@ export const AdminClubModerationTab: React.FC<AdminClubModerationTabProps> = ({ 
   };
 
   const handleToggleRoomActive = async (room: PartyRoom) => {
+    const isWsRoom = room.id.startsWith('room_') && wsRooms.some((r) => r.id === room.id);
+    if (isWsRoom) {
+      const resp = await fetch(`/api/voice/rooms/${encodeURIComponent(room.id)}/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminOverride: true, patch: { isActive: !room.isActive } }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.room) setWsRooms((prev) => prev.map((r) => (r.id === room.id ? data.room : r)));
+        onActionSuccess(`रूम "${room.title}" ${room.isActive ? 'बंद' : 'पुनः सक्रिय'} किया गया।`);
+      }
+      return;
+    }
     const ok = room.isActive
       ? await ClubService.adminClosePartyRoom(room)
       : await ClubService.adminReopenPartyRoom(room);

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
-import { Check, Sparkles, X } from 'lucide-react';
+import { Check, Coins, Sparkles, X } from 'lucide-react';
 import { Member, PlayerProfile } from '../types';
 import { ClubService, DAILY_ATTENDANCE_REWARDS } from '../services/clubService';
+import { AccLogo } from '../assets/logo';
 import { SoundFX } from '../utils/soundFx';
 
 interface WeeklyRewardsModalProps {
@@ -79,6 +80,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
     newBalance: number;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const autoRedirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -93,10 +95,20 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
+      if (autoRedirectTimerRef.current) {
+        clearTimeout(autoRedirectTimerRef.current);
+        autoRedirectTimerRef.current = null;
+      }
       setJustClaimed(null);
       setErrorMsg('');
       setClaiming(false);
     }
+    return () => {
+      if (autoRedirectTimerRef.current) {
+        clearTimeout(autoRedirectTimerRef.current);
+        autoRedirectTimerRef.current = null;
+      }
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -120,12 +132,14 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
         return;
       }
 
-      if (res.leveledUp) SoundFX.levelUp();
-      else SoundFX.win();
+      SoundFX.success();
+      if (res.leveledUp) {
+        setTimeout(() => SoundFX.levelUp(), 180);
+      }
 
       try {
         confetti({
-          particleCount: res.isMysteryGift ? 95 : 65,
+          particleCount: res.isMysteryGift ? 95 : 70,
           spread: 75,
           origin: { y: 0.55 },
         });
@@ -140,7 +154,11 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
         isMysteryGift: res.isMysteryGift,
         newBalance: res.profile.coins,
       });
-      onClaimSuccess(res.profile, res.coinsAwarded, res.isMysteryGift);
+
+      // Automatically close popup & move straight into Gaming Page right after claim celebration
+      autoRedirectTimerRef.current = setTimeout(() => {
+        onClaimSuccess(res.profile, res.coinsAwarded, res.isMysteryGift);
+      }, 650);
     } catch {
       setErrorMsg('रिवॉर्ड क्लेम करने में समस्या आई। कृपया पुनः प्रयास करें।');
     } finally {
@@ -153,31 +171,45 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[185] flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-xs animate-fadeIn overflow-y-auto"
+      className="fixed inset-0 z-[185] flex items-center justify-center p-3 sm:p-4 bg-[#090418]/82 backdrop-blur-sm animate-fadeIn overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget && !claiming) onClose();
       }}
     >
       <div
-        className="relative w-full max-w-[390px] sm:max-w-[420px] pt-24 sm:pt-28 pb-2 my-auto animate-scaleUp select-none"
+        className="relative w-full max-w-[395px] sm:max-w-[430px] my-auto animate-scaleUp select-none"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top-Right Circular Dismiss X Button (Matches Reference Layout) */}
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={claiming}
-          aria-label="बंद करें"
-          className="absolute right-0 top-10 sm:top-12 w-9 h-9 rounded-full border-2 border-white/85 bg-slate-900/40 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition z-30 shadow-lg"
-        >
-          <X className="w-5 h-5 stroke-[2.5]" />
-        </button>
+        {/* Dedicated Top Bar: Brand Crest + Dismiss X (Never overlaps THEN COLLECT THESE) */}
+        <div className="flex items-center justify-between gap-2 mb-1 px-0.5 relative z-30">
+          <div className="inline-flex items-center gap-2 bg-gradient-to-r from-[#16083b] via-[#2e1065] to-[#172554] px-2.5 py-1 rounded-full border border-amber-300/60 shadow-[0_8px_22px_rgba(22,8,59,0.55)] min-w-0">
+            <AccLogo spin3d orbitRings={false} size="custom" className="w-7 h-7 shrink-0" />
+            <div className="leading-snug pr-1 min-w-0">
+              <span className="acc-brand-3d-header font-display font-black text-[11px] sm:text-xs tracking-tight whitespace-nowrap block">
+                ACC GAMING INDIA
+              </span>
+              <span className="text-[8.5px] font-bold text-amber-200/90 tracking-wide uppercase block">
+                Weekly Live Pass
+              </span>
+            </div>
+          </div>
 
-        {/* Top Arched Text ("THEN COLLECT THESE") + Mascot + Gift Box + Balloons + Coin Piles */}
-        <div className="pointer-events-none absolute top-0 left-0 right-0 h-32 sm:h-36 flex items-end justify-center z-20">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={claiming}
+            aria-label="बंद करें"
+            className="w-9 h-9 rounded-full border-2 border-white/85 bg-slate-900/65 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition shadow-lg shrink-0"
+          >
+            <X className="w-5 h-5 stroke-[2.5]" />
+          </button>
+        </div>
+
+        {/* Dedicated Artwork Stage Above Card ("THEN COLLECT THESE" + Mascot + Balloons) */}
+        <div className="pointer-events-none relative -mb-3 sm:-mb-4 flex items-end justify-center z-20">
           <svg
             viewBox="0 0 380 155"
-            className="w-full max-w-[365px] h-auto overflow-visible"
+            className="w-full max-w-[360px] h-auto overflow-visible"
             aria-hidden="true"
           >
             <defs>
@@ -198,7 +230,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
               stroke="#1f4d15"
               strokeWidth="4.5"
               paintOrder="stroke"
-              fontSize="24"
+              fontSize="23"
               fontWeight="900"
               letterSpacing="1"
               style={{ fontFamily: 'system-ui, sans-serif' }}
@@ -286,25 +318,25 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
           </svg>
         </div>
 
-        {/* Thick Warm Peach Frame */}
-        <div className="relative bg-gradient-to-b from-[#ffdfb8] to-[#ffd2a3] p-2.5 sm:p-3 rounded-[28px] shadow-[0_24px_65px_rgba(15,23,42,0.55)] border-2 border-[#fff2e2]">
+        {/* Thick Warm Royal-Gold Peach Frame */}
+        <div className="relative bg-gradient-to-b from-[#ffe2be] via-[#ffd2a3] to-[#f9ba7c] pt-2.5 px-2.5 sm:px-3 pb-7 sm:pb-8 rounded-[28px] shadow-[0_28px_75px_rgba(22,8,59,0.65)] border-2 border-amber-100 ring-1 ring-amber-400/50">
           {/* Folded 3D Orange Ribbon Banner ("Weekly Rewards") */}
-          <div className="relative -mt-6 sm:-mt-7 -mx-4 sm:-mx-5 z-20 flex items-center justify-center">
+          <div className="relative -mt-4 sm:-mt-5 -mx-2 sm:-mx-3 z-20 flex items-center justify-center">
             {/* Left Ribbon Fold Tail */}
-            <div className="w-5 sm:w-6 h-8 bg-[#ea6720] rounded-l-md -mr-2 mt-2 shadow-sm skew-y-12" />
+            <div className="w-4 sm:w-5 h-7 bg-[#ea6720] rounded-l-md -mr-2 mt-2 shadow-sm skew-y-12" />
             <div className="flex-1 bg-gradient-to-r from-[#ffa44d] via-[#ff8333] to-[#ff6f24] py-2 sm:py-2.5 px-4 rounded-xl shadow-[0_6px_14px_rgba(234,88,12,0.35)] border-t border-white/40 text-center">
-              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-xs">
+              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight drop-shadow-xs leading-snug">
                 Weekly Rewards
               </h2>
             </div>
             {/* Right Ribbon Fold Tail */}
-            <div className="w-5 sm:w-6 h-8 bg-[#ea6720] rounded-r-md -ml-2 mt-2 shadow-sm -skew-y-12" />
+            <div className="w-4 sm:w-5 h-7 bg-[#ea6720] rounded-r-md -ml-2 mt-2 shadow-sm -skew-y-12" />
           </div>
 
           {/* White Inner Card */}
-          <div className="relative bg-[#fffdf9] rounded-[22px] pt-5 sm:pt-6 pb-4 sm:pb-5 px-2.5 sm:px-3.5 -mt-2 shadow-inner">
-            {/* Cute Lime-Green Sparkle Stars (Top-Left) */}
-            <svg viewBox="0 0 50 42" className="absolute left-3 -top-1 w-9 h-8 pointer-events-none z-20" aria-hidden="true">
+          <div className="relative bg-[#fffdf9] rounded-[22px] pt-6 sm:pt-7 pb-4 sm:pb-5 px-2.5 sm:px-3.5 -mt-2 shadow-inner">
+            {/* Cute Lime-Green Sparkle Stars (Top-Left, clear of player strip) */}
+            <svg viewBox="0 0 50 42" className="absolute left-2.5 top-0 w-8 h-7 pointer-events-none z-20" aria-hidden="true">
               <polygon
                 points="17,2 21,11 31,12 23,19 25,29 17,24 9,29 11,19 3,12 13,11"
                 fill="#ecfccb"
@@ -322,6 +354,27 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
                 transform="rotate(14 38 30)"
               />
             </svg>
+
+            {/* Compact Player Account & Live Coins Strip */}
+            <div className="mb-2.5 px-2.5 py-1.5 rounded-2xl bg-gradient-to-r from-violet-50 via-amber-50/70 to-orange-50 border border-amber-200/80 flex items-center justify-between gap-2 relative z-10">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#16083b] via-[#2e1065] to-[#172554] text-amber-300 font-black text-[10px] flex items-center justify-center shrink-0 overflow-hidden border border-amber-300/70">
+                  {currentUser.avatarUrl ? (
+                    <img src={currentUser.avatarUrl} alt={currentUser.fullName} className="w-full h-full object-cover" />
+                  ) : (
+                    (currentUser.fullName || 'AC').slice(0, 2).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 leading-snug">
+                  <p className="text-[11px] font-black text-slate-900 truncate">{currentUser.fullName}</p>
+                  <p className="text-[9px] font-bold text-violet-700 truncate">Day {activeDay}/7 • {currentUser.accId}</p>
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-amber-300 shadow-xs text-[11px] font-black text-amber-900 tabular-nums shrink-0">
+                <Coins className="w-3.5 h-3.5 text-amber-500" />
+                <span>{justClaimed ? justClaimed.newBalance : (playerProfile?.coins ?? 0)}</span>
+              </div>
+            </div>
 
             {/* 7-Day Reward Grid */}
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5 relative z-10">
@@ -341,7 +394,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
                     }`}
                   >
                     <span
-                      className={`text-[11px] sm:text-xs font-bold leading-none ${
+                      className={`text-[11px] sm:text-xs font-bold leading-snug ${
                         isCurrent ? 'text-white' : isDone ? 'text-emerald-700' : 'text-slate-600'
                       }`}
                     >
@@ -358,7 +411,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
                     </div>
 
                     <span
-                      className={`text-xs sm:text-sm font-black tabular-nums leading-none ${
+                      className={`text-xs sm:text-sm font-black tabular-nums leading-snug ${
                         isCurrent ? 'text-white' : isDone ? 'text-emerald-700' : 'text-[#ff852d]'
                       }`}
                     >
@@ -379,7 +432,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
                 }`}
               >
                 <div
-                  className={`text-center text-[11px] sm:text-xs font-bold leading-none ${
+                  className={`text-center text-[11px] sm:text-xs font-bold leading-snug ${
                     !isAlreadyDone && activeDay === 7
                       ? 'text-white'
                       : completedDays >= 7 || (justClaimed && justClaimed.day === 7)
@@ -389,10 +442,10 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
                 >
                   Day {day7.day}
                 </div>
-                <div className="flex items-center justify-center gap-1.5 sm:gap-2 my-auto pt-1">
+                <div className="flex items-center justify-center gap-1.5 sm:gap-2 my-auto pt-1 min-w-0">
                   <MysteryBoxSvg />
                   <span
-                    className={`text-xs sm:text-sm font-black leading-tight text-left ${
+                    className={`text-xs sm:text-sm font-black leading-snug text-left ${
                       !isAlreadyDone && activeDay === 7
                         ? 'text-white'
                         : completedDays >= 7 || (justClaimed && justClaimed.day === 7)
@@ -413,7 +466,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
               <div className="mt-2.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-center text-xs font-black flex items-center justify-center gap-1.5 animate-fadeIn">
                 <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>
-                  🎉 +{justClaimed.coins} Coins आपके प्रोफाइल में Credit हो गए! (कुल: {justClaimed.newBalance} 🪙)
+                  🎉 +{justClaimed.coins} Coins क्रेडिट! गेमिंग पेज खुल रहा है...
                 </span>
               </div>
             )}
@@ -444,7 +497,7 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
                     <span>Claiming...</span>
                   </>
                 ) : justClaimed ? (
-                  <span>Claimed ✓ · Close</span>
+                  <span>+{justClaimed.coins} Coins Claimed ✓</span>
                 ) : claimedToday ? (
                   <span>Claimed Today ✓</span>
                 ) : (
@@ -454,48 +507,26 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
             </div>
 
             {/* Subtle Account Sync Note */}
-            <p className="mt-2 text-center text-[10px] font-bold text-slate-400">
-              {currentUser.fullName} · प्रोफाइल बैलेंस: {justClaimed ? justClaimed.newBalance : (playerProfile?.coins ?? 0)} Coins
+            <p className="mt-2 text-center text-[10px] font-bold text-slate-500 leading-snug">
+              ACC GAMING INDIA · बैलेंस: {justClaimed ? justClaimed.newBalance : (playerProfile?.coins ?? 0)} Coins
             </p>
           </div>
 
-          {/* Green Star + Curved Bottom-Right Caption ("PLAYING REGULARLY INCENTIVE") */}
-          <svg
-            viewBox="0 0 260 95"
-            className="pointer-events-none absolute -bottom-3 -right-2 w-56 sm:w-64 h-24 overflow-visible z-20"
-            aria-hidden="true"
-          >
-            <defs>
-              <path id="regularlyArc" d="M 18 82 Q 158 84 226 32" />
-            </defs>
-            <polygon
-              points="214,6 220,19 234,21 223,30 226,44 214,37 202,44 205,30 194,21 208,19"
-              fill="#7ab824"
-              stroke="#3f6212"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-              transform="rotate(14 214 26)"
-            />
-            <polygon
-              points="214,12 218,21 228,22 220,28 222,38 214,33 206,38 208,28 200,22 210,21"
-              fill="#a3e635"
-              transform="rotate(14 214 26)"
-            />
-            <text
-              fill="#3f730b"
-              stroke="#ffffff"
-              strokeWidth="3.5"
-              paintOrder="stroke"
-              fontSize="14"
-              fontWeight="900"
-              letterSpacing="0.5"
-              style={{ fontFamily: 'system-ui, sans-serif' }}
-            >
-              <textPath href="#regularlyArc" startOffset="4%">
-                PLAYING REGULARLY INCENTIVE
-              </textPath>
-            </text>
-          </svg>
+          {/* Dedicated Bottom Strip Caption (Never overlaps inner card, CTA, or balance text) */}
+          <div className="pointer-events-none flex items-center justify-end gap-1.5 px-2 pt-1.5 -mb-5 sm:-mb-6">
+            <span className="text-[11px] sm:text-xs font-black tracking-wide text-[#3f730b] drop-shadow-[0_1px_0_rgba(255,255,255,0.95)] uppercase">
+              PLAYING REGULARLY INCENTIVE
+            </span>
+            <svg viewBox="0 0 28 28" className="w-5 h-5 shrink-0 drop-shadow-xs" aria-hidden="true">
+              <polygon
+                points="14,2 17.5,10 26,11 19.5,16.5 21.5,25 14,20.5 6.5,25 8.5,16.5 2,11 10.5,10"
+                fill="#a3e635"
+                stroke="#3f6212"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
         </div>
       </div>
     </div>

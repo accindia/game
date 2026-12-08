@@ -31,7 +31,6 @@ import { ClubService } from '../services/clubService';
 import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
 import { AccLogo } from '../assets/logo';
 import { ForgotCredentialsModal } from './ForgotCredentialsModal';
-import emblemIconImg from '../assets/images/acc_gaming_emblem_icon_1796612137680.jpg';
 
 interface GamingJoinModalProps {
   isOpen: boolean;
@@ -348,26 +347,28 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
         className="relative w-full max-w-md bg-white rounded-3xl border-2 border-violet-200 shadow-[0_24px_65px_rgba(76,29,149,0.45)] overflow-hidden text-slate-900 animate-scaleUp my-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Gaming Brand Header */}
-        <div className="relative bg-gradient-to-r from-violet-700 via-purple-700 to-fuchsia-600 px-4 py-3.5 text-white flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="relative w-11 h-11 rounded-2xl bg-slate-950/60 border border-white/30 p-0.5 shrink-0 overflow-hidden shadow-md">
-              <img
-                src={emblemIconImg}
-                alt="ACC GAMING INDIA"
-                className="w-full h-full object-cover rounded-xl"
+        {/* Top Unified ACC GAMING INDIA Brand Header */}
+        <div className="relative bg-gradient-to-r from-[#16083b] via-[#2e1065] to-[#172554] px-4 py-3.5 text-white flex items-center justify-between gap-2.5 border-b border-violet-300/25 overflow-hidden">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <div className="p-0.5 rounded-full bg-gradient-to-tr from-amber-400/50 via-fuchsia-400/40 to-cyan-300/50 shrink-0 shadow-[0_0_14px_rgba(251,191,36,0.28)]">
+              <AccLogo
+                spin3d
+                orbitRings={false}
+                size="custom"
+                className="w-10 h-10 sm:w-11 sm:h-11 shrink-0"
               />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm sm:text-base font-black tracking-tight truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h3 className="acc-brand-3d-header text-sm sm:text-base font-black font-display tracking-tight xs:whitespace-nowrap leading-snug">
                   ACC GAMING INDIA
                 </h3>
-                <span className="bg-amber-400 text-slate-950 text-[9px] font-black px-1.5 py-0.2 rounded-full shrink-0">
+                <span className="bg-amber-400 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded-full shrink-0 leading-snug">
                   ₹0 FREE
                 </span>
               </div>
-              <p className="text-[11px] text-purple-100 truncate font-medium">
+              <p className="text-[11px] text-amber-200/95 truncate font-semibold mt-0.5 leading-snug">
                 {contextLabel
                   ? `${contextLabel} के लिए तुरंत जुड़ें`
                   : 'केवल गेमिंग व वॉइस रूम यूज़र रजिस्ट्रेशन'}
@@ -378,7 +379,7 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
+            className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center cursor-pointer shrink-0 transition"
             aria-label="बंद करें"
           >
             <X className="w-4 h-4" />
