@@ -87,35 +87,49 @@ export const OfflineIndicator: React.FC = () => {
   );
 };
 
-export const NotificationControlPill: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+export const NotificationControlPill: React.FC<{
+  compact?: boolean;
+  isAuthenticated?: boolean;
+  onRequireAuth?: () => void;
+}> = ({ compact = false, isAuthenticated = true, onRequireAuth }) => {
   const { permission, notificationsEnabled, soundEnabled, toggleNotifications, toggleSound } =
     useBrowserNotifications();
 
+  const handleNotifClick = () => {
+    if (!isAuthenticated && onRequireAuth) {
+      onRequireAuth();
+      return;
+    }
+    toggleNotifications();
+  };
+
   return (
     <div className="flex items-center gap-1 shrink-0">
-      {permission !== 'unsupported' && (
+      {(permission !== 'unsupported' || (!isAuthenticated && Boolean(onRequireAuth))) && (
         <button
           type="button"
-          onClick={toggleNotifications}
+          onClick={handleNotifClick}
           className={`flex items-center gap-1 rounded-md sm:rounded-lg font-black border active:translate-y-0.5 transition cursor-pointer select-none ${
-            notificationsEnabled
+            isAuthenticated && notificationsEnabled
               ? 'bg-emerald-500/90 hover:bg-emerald-500 text-white border-emerald-200'
               : 'bg-[#124299]/90 hover:bg-[#174fb5] text-blue-100 border-blue-300/40'
           } ${compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-1 text-[10.5px]'}`}
           title={
-            notificationsEnabled
+            !isAuthenticated
+              ? 'नोटिफिकेशन देखने के लिए रजिस्ट्रेशन / लॉगिन करें'
+              : notificationsEnabled
               ? 'ब्राउज़र पुश नोटिफिकेशन चालू हैं (बंद करने के लिए क्लिक करें)'
               : 'नए चैट/पेआउट के लाइव ब्राउज़र पुश नोटिफिकेशन चालू करें'
           }
         >
-          {notificationsEnabled ? (
+          {isAuthenticated && notificationsEnabled ? (
             <BellRing className={compact ? 'w-2.5 h-2.5 text-yellow-200' : 'w-3 h-3 text-yellow-200'} />
           ) : (
             <Bell className={compact ? 'w-2.5 h-2.5 text-blue-200' : 'w-3 h-3 text-blue-200'} />
           )}
           {!compact && (
             <span className="whitespace-nowrap leading-none hidden lg:inline">
-              {notificationsEnabled ? 'अलर्ट ON' : 'पुश अलर्ट'}
+              {isAuthenticated && notificationsEnabled ? 'अलर्ट ON' : 'पुश अलर्ट'}
             </span>
           )}
         </button>

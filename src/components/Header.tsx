@@ -168,6 +168,12 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!currentUser && showNotificationDrawer) {
+      setShowNotificationDrawer(false);
+    }
+  }, [currentUser, showNotificationDrawer]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (moreMenuOpen) setMoreMenuOpen(false);
@@ -590,9 +596,19 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Notification Bell */}
               <button
                 type="button"
-                onClick={() => setShowNotificationDrawer(true)}
+                onClick={() => {
+                  if (!currentUser) {
+                    if (onOpenGamingAuth) {
+                      onOpenGamingAuth('register', '🔔 नोटिफिकेशन व सूचनाएं');
+                    } else {
+                      setActiveWindow('login');
+                    }
+                    return;
+                  }
+                  setShowNotificationDrawer(true);
+                }}
                 className="relative p-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl border border-white/15 backdrop-blur-xs cursor-pointer shrink-0 transition"
-                title={`सूचनाएं (${unreadChatCount})`}
+                title={currentUser ? `सूचनाएं (${unreadChatCount})` : 'नोटिफिकेशन देखने के लिए रजिस्ट्रेशन / लॉगिन करें'}
               >
                 <Bell className="w-3.5 h-3.5 text-amber-300" />
                 {unreadChatCount > 0 && (
@@ -631,7 +647,17 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="whitespace-nowrap leading-snug">Help chat</span>
               </button>
               <div className="hidden md:flex items-center gap-1">
-                <NotificationControlPill compact={true} />
+                <NotificationControlPill
+                  compact={true}
+                  isAuthenticated={Boolean(currentUser)}
+                  onRequireAuth={() => {
+                    if (onOpenGamingAuth) {
+                      onOpenGamingAuth('register', '🔔 नोटिफिकेशन व सूचनाएं');
+                    } else {
+                      setActiveWindow('login');
+                    }
+                  }}
+                />
                 <PWAInstallButton compact={true} />
               </div>
             </div>
@@ -1110,7 +1136,7 @@ export const Header: React.FC<HeaderProps> = ({
       {/* ========================================================================= */}
       {/* 6. HEADER NOTIFICATIONS DRAWER / POPUP                                    */}
       {/* ========================================================================= */}
-      {showNotificationDrawer && typeof document !== 'undefined' && createPortal(
+      {showNotificationDrawer && currentUser && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[150] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-16 sm:pt-4 bg-black/85 backdrop-blur-xs animate-fadeIn"
           onClick={() => setShowNotificationDrawer(false)}
