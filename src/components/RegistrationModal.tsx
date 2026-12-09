@@ -402,6 +402,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const handleRazorpayCheckout = async () => {
     if (isProcessingRazorpay) return;
     setErrorMessage('');
+    if (getCachedBackendAvailability() === false) {
+      setErrorMessage('ऑनलाइन भुगतान गेटवे अभी उपलब्ध नहीं है। कृपया नीचे UPI QR का उपयोग करें।');
+      return;
+    }
     setIsProcessingRazorpay(true);
 
     try {

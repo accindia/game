@@ -81,8 +81,6 @@ import {
   Wifi,
   Video,
 } from 'lucide-react';
-import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { auth } from '../services/firebase';
 import {
   apiUrl,
   isJsonResponse,
@@ -124,7 +122,15 @@ import { CelebrationPopupModal } from './CelebrationPopupModal';
 import { CelebrationPopupManagerModal } from './CelebrationPopupManagerModal';
 import { AdminClubModerationTab } from './AdminClubModerationTab';
 import { showToast, showConfirm, openExternalUrl, downloadPaymentScreenshotSheet } from '../utils/appFeedback';
-import { hashPassword, isPasswordHashed, getDisplayablePasswordForAdmin } from '../utils/passwordCrypto';
+import {
+  hashPassword,
+  isPasswordHashed,
+  getDisplayablePasswordForAdmin,
+  hashAdminVaultPasscode,
+  verifyAdminVaultPasscode,
+  deriveAdminProofDigest,
+  generateSyncNonce,
+} from '../utils/passwordCrypto';
 
 interface AdminPanelProps {
   onRefresh: () => void;
@@ -136,26 +142,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
   const [adminSessionToken, setAdminSessionToken] = useState<string | null>(null);
   const isAdminUnlocked = Boolean(adminSessionToken);
   const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [showAdminPassInput, setShowAdminPassInput] = useState(false);
   const [claimPasswordInput, setClaimPasswordInput] = useState('');
   const [claimConfirmInput, setClaimConfirmInput] = useState('');
   const [adminPasswordError, setAdminPasswordError] = useState('');
   const [isAdminAuthSubmitting, setIsAdminAuthSubmitting] = useState(false);
+  const [cloudVaultHash, setCloudVaultHash] = useState<string | null>(null);
+  const [cloudVaultError, setCloudVaultError] = useState(false);
+  const [adminLockoutSec, setAdminLockoutSec] = useState(0);
   const [adminAuthStatus, setAdminAuthStatus] = useState<{
     loading: boolean;
     needsFirstRunSetup: boolean;
     envControlled: boolean;
-    googleLoginAllowed: boolean;
     backendAvailable: boolean | null;
   }>({
     loading: true,
     needsFirstRunSetup: false,
     envControlled: false,
-    googleLoginAllowed: true,
     backendAvailable: null,
   });
-  const [showServerUrlConfig, setShowServerUrlConfig] = useState(false);
-  const [serverUrlDraft, setServerUrlDraft] = useState(() => getApiBaseUrl());
-  const [serverUrlStatusMsg, setServerUrlStatusMsg] = useState('');
   const [serverIntegrations, setServerIntegrations] = useState<{
     adminAuthConfigured: boolean;
     adminNeedsSetup: boolean;
@@ -774,14 +779,95 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     }
   };
 
+  const ADMIN_LOCKOUT_STORAGE_KEY = 'acc_admin_attempt_guard_v1';
+
+  const readAttemptGuard = (): { count: number; lockUntil: number } => {
+    try {
+      const raw = localStorage.getItem(ADMIN_LOCKOUT_STORAGE_KEY);
+      if (!raw) return { count: 0, lockUntil: 0 };
+      const parsed = JSON.parse(raw) as { count?: number; lockUntil?: number };
+      return {
+        count: Number(parsed.count || 0),
+        lockUntil: Number(parsed.lockUntil || 0),
+      };
+    } catch {
+      return { count: 0, lockUntil: 0 };
+    }
+  };
+
+  const recordFailedPasswordAttempt = (): number => {
+    const prev = readAttemptGuard();
+    const nextCount = prev.count + 1;
+    let lockUntil = prev.lockUntil;
+    if (nextCount >= 5) {
+      lockUntil = Date.now() + 60 * 1000;
+    }
+    try {
+      localStorage.setItem(ADMIN_LOCKOUT_STORAGE_KEY, JSON.stringify({ count: nextCount, lockUntil }));
+    } catch {
+      // ignore storage quota errors
+    }
+    const remainingSec = lockUntil > Date.now() ? Math.ceil((lockUntil - Date.now()) / 1000) : 0;
+    setAdminLockoutSec(remainingSec);
+    return remainingSec;
+  };
+
+  const clearFailedPasswordAttempts = () => {
+    setAdminLockoutSec(0);
+    try {
+      localStorage.removeItem(ADMIN_LOCKOUT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    const guard = readAttemptGuard();
+    if (guard.lockUntil > Date.now()) {
+      setAdminLockoutSec(Math.ceil((guard.lockUntil - Date.now()) / 1000));
+    }
+    const timer = window.setInterval(() => {
+      const cur = readAttemptGuard();
+      if (cur.lockUntil > Date.now()) {
+        setAdminLockoutSec(Math.ceil((cur.lockUntil - Date.now()) / 1000));
+      } else if (cur.lockUntil > 0 && cur.count >= 5) {
+        clearFailedPasswordAttempts();
+      } else {
+        setAdminLockoutSec(0);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const syncVaultFromVerifiedPassword = async (plainPasscode: string) => {
+    try {
+      const [vaultHash, proofDigest] = await Promise.all([
+        hashAdminVaultPasscode(plainPasscode),
+        deriveAdminProofDigest(plainPasscode),
+      ]);
+      const nonce = generateSyncNonce();
+      const synced = await FirestoreService.syncAdminVaultIfMissing(vaultHash, proofDigest, nonce);
+      if (synced) {
+        setCloudVaultHash((prev) => prev || vaultHash);
+        setCloudVaultError(false);
+      }
+    } catch {
+      // non-fatal background sync
+    }
+  };
+
   const loadServerCapabilities = async (tokenOverride?: string | null) => {
     const activeBase = getApiBaseUrl();
+    const vaultPromise = FirestoreService.getAdminPublicVault();
+
     if (!activeBase && isStaticHostingEnvironment()) {
+      const vault = await vaultPromise;
+      setCloudVaultHash(vault.passcodeHash);
+      setCloudVaultError(Boolean(vault.error));
       setAdminAuthStatus({
         loading: false,
-        needsFirstRunSetup: false,
+        needsFirstRunSetup: !vault.exists && !vault.error,
         envControlled: false,
-        googleLoginAllowed: true,
         backendAvailable: false,
       });
       return;
@@ -790,29 +876,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     try {
       const headers: Record<string, string> = {};
       const activeToken = tokenOverride ?? adminSessionToken;
-      if (activeToken && activeToken !== 'FIREBASE_AUTH_VERIFIED') {
+      if (activeToken && activeToken !== 'CLOUD_PASSCODE_VERIFIED') {
         headers.Authorization = `Bearer ${activeToken}`;
       }
-      const [statusResp, healthResp] = await Promise.all([
+      const [statusResp, healthResp, vault] = await Promise.all([
         fetch(apiUrl('/api/admin/status'), { headers }),
         fetch(apiUrl('/api/health')),
+        vaultPromise,
       ]);
+      setCloudVaultHash(vault.passcodeHash);
+      setCloudVaultError(Boolean(vault.error));
+
       if (statusResp.ok && isJsonResponse(statusResp)) {
         const st = await statusResp.json();
         setAdminAuthStatus({
           loading: false,
           needsFirstRunSetup: Boolean(st.needsFirstRunSetup),
           envControlled: Boolean(st.envControlled),
-          googleLoginAllowed: st.googleLoginAllowed !== false,
           backendAvailable: true,
         });
       } else {
-        setAdminAuthStatus((prev) => ({
-          ...prev,
+        setAdminAuthStatus({
           loading: false,
-          googleLoginAllowed: true,
+          needsFirstRunSetup: !vault.exists && !vault.error,
+          envControlled: false,
           backendAvailable: false,
-        }));
+        });
       }
       if (healthResp.ok && isJsonResponse(healthResp)) {
         const hl = await healthResp.json();
@@ -821,12 +910,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         }
       }
     } catch {
-      setAdminAuthStatus((prev) => ({
-        ...prev,
+      const vault = await vaultPromise;
+      setCloudVaultHash(vault.passcodeHash);
+      setCloudVaultError(Boolean(vault.error));
+      setAdminAuthStatus({
         loading: false,
-        googleLoginAllowed: true,
+        needsFirstRunSetup: !vault.exists && !vault.error,
+        envControlled: false,
         backendAvailable: false,
-      }));
+      });
     }
   };
 
@@ -835,138 +927,168 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSaveServerBaseUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setServerUrlStatusMsg('');
-    const raw = serverUrlDraft.trim();
-    if (!raw) {
-      setApiBaseUrl('');
-      setServerUrlStatusMsg('सर्वर URL हटाया गया (लोकल/स्टैटिक मोड)।');
-      await loadServerCapabilities();
-      return;
-    }
-    const normalized = normalizeApiBaseUrl(raw);
-    if (!normalized) {
-      setServerUrlStatusMsg('⚠️ कृपया मान्य https:// सर्वर URL दर्ज करें (उदा. https://your-app.run.app)।');
-      return;
-    }
-    setApiBaseUrl(normalized);
-    setServerUrlDraft(normalized);
-    setAdminAuthStatus((prev) => ({ ...prev, loading: true }));
-    await loadServerCapabilities();
-    setServerUrlStatusMsg('✓ लाइव सर्वर URL सहेजा गया!');
-  };
-
   const handleAdminClaim = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminPasswordError('');
-    if (claimPasswordInput.trim().length < 6) {
+    const pass = claimPasswordInput.trim();
+    if (pass.length < 6) {
       setAdminPasswordError('सुरक्षित एडमिन पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।');
       return;
     }
-    if (claimPasswordInput.trim() !== claimConfirmInput.trim()) {
+    if (pass !== claimConfirmInput.trim()) {
       setAdminPasswordError('दोनों पासवर्ड आपस में मेल नहीं खाते।');
       return;
     }
     setIsAdminAuthSubmitting(true);
     try {
-      const resp = await fetch(apiUrl('/api/admin/claim'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: claimPasswordInput.trim() }),
+      const [passcodeHash, proofDigest] = await Promise.all([
+        hashAdminVaultPasscode(pass),
+        deriveAdminProofDigest(pass),
+      ]);
+      const nonce = generateSyncNonce();
+
+      if (adminAuthStatus.backendAvailable !== false) {
+        try {
+          const resp = await fetch(apiUrl('/api/admin/claim'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passcode: pass }),
+          });
+          if (resp.status !== 404 && isJsonResponse(resp)) {
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.token) {
+              setAdminPasswordError(data.error || 'एडमिन पासवर्ड सेट करने में त्रुटि हुई।');
+              await loadServerCapabilities();
+              return;
+            }
+            await FirestoreService.syncAdminVaultIfMissing(passcodeHash, proofDigest, nonce);
+            setCloudVaultHash(passcodeHash);
+            setAdminSessionToken(data.token);
+            setClaimPasswordInput('');
+            setClaimConfirmInput('');
+            await loadServerCapabilities(data.token);
+            refreshData();
+            return;
+          }
+        } catch {
+          // Fall through to cloud vault claim on static hosting
+        }
+      }
+
+      const created = await FirestoreService.createAdminVault(passcodeHash, proofDigest, nonce);
+      if (!created.ok) {
+        if (created.error === 'ALREADY_EXISTS_OR_DENIED') {
+          await loadServerCapabilities();
+          setAdminPasswordError('एडमिन पासवर्ड पहले से सेट है। कृपया अपना पासवर्ड दर्ज करके पैनल खोलें।');
+        } else {
+          setAdminPasswordError('डेटाबेस से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।');
+        }
+        return;
+      }
+
+      clearFailedPasswordAttempts();
+      setCloudVaultHash(passcodeHash);
+      setCloudVaultError(false);
+      setAdminAuthStatus({
+        loading: false,
+        needsFirstRunSetup: false,
+        envControlled: false,
+        backendAvailable: false,
       });
-      if (resp.status === 404 || !isJsonResponse(resp)) {
-        setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false, needsFirstRunSetup: false }));
-        setAdminPasswordError(
-          'इस होस्टिंग पर पासवर्ड सर्वर सक्रिय नहीं है। कृपया "Google अकाउंट से एडमिन अनलॉक करें" बटन का उपयोग करें।'
-        );
-        return;
-      }
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.token) {
-        setAdminPasswordError(data.error || 'एडमिन पासवर्ड सेट करने में त्रुटि हुई।');
-        await loadServerCapabilities();
-        return;
-      }
-      setAdminSessionToken(data.token);
+      setAdminSessionToken('CLOUD_PASSCODE_VERIFIED');
       setClaimPasswordInput('');
       setClaimConfirmInput('');
-      await loadServerCapabilities(data.token);
       refreshData();
-    } catch {
-      setAdminPasswordError('सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।');
     } finally {
       setIsAdminAuthSubmitting(false);
     }
+  };
+
+  const verifyViaCloudVault = async (pass: string) => {
+    const freshVault = cloudVaultHash
+      ? { exists: true, passcodeHash: cloudVaultHash, error: false }
+      : await FirestoreService.getAdminPublicVault();
+
+    if (freshVault.error) {
+      setCloudVaultError(true);
+      setAdminPasswordError('क्लाउड डेटाबेस से सत्यापन नहीं हो सका। कृपया इंटरनेट जांचकर पुनः प्रयास करें।');
+      return;
+    }
+
+    if (!freshVault.exists || !freshVault.passcodeHash) {
+      setAdminAuthStatus({
+        loading: false,
+        needsFirstRunSetup: true,
+        envControlled: false,
+        backendAvailable: false,
+      });
+      setAdminPasswordError('पहली बार एडमिन पासवर्ड सेट करना आवश्यक है। कृपया नीचे अपना पासवर्ड सेट करें।');
+      return;
+    }
+
+    setCloudVaultHash(freshVault.passcodeHash);
+    const matched = await verifyAdminVaultPasscode(pass, freshVault.passcodeHash);
+    if (!matched) {
+      const waitSec = recordFailedPasswordAttempt();
+      setAdminPasswordError(
+        waitSec > 0
+          ? `अनेक गलत प्रयास! सुरक्षा हेतु ${waitSec} सेकंड बाद पुनः प्रयास करें।`
+          : 'अमान्य एडमिन पासवर्ड! पहुँच अस्वीकृत।'
+      );
+      return;
+    }
+
+    clearFailedPasswordAttempts();
+    setAdminSessionToken('CLOUD_PASSCODE_VERIFIED');
+    setAdminPasswordInput('');
+    refreshData();
   };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminPasswordError('');
-    setIsAdminAuthSubmitting(true);
-    try {
-      const resp = await fetch(apiUrl('/api/admin/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode: adminPasswordInput.trim() }),
-      });
-      if (resp.status === 404 || !isJsonResponse(resp)) {
-        setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false, googleLoginAllowed: true }));
-        setAdminPasswordError(
-          `यह वेबसाइट अभी Static Hosting (${window.location.hostname}) पर चल रही है जहाँ पासवर्ड सर्वर सक्रिय नहीं है। कृपया ऊपर "Google अकाउंट से एडमिन अनलॉक करें" पर क्लिक करें या नीचे लाइव सर्वर URL जोड़ें।`
-        );
-        return;
-      }
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.token) {
-        setAdminPasswordError(data.error || 'अमान्य एडमिन पासवर्ड! पहुँच अस्वीकृत।');
-        if (data.needsFirstRunSetup) {
-          await loadServerCapabilities();
-        }
-        return;
-      }
-      setAdminSessionToken(data.token);
-      setAdminPasswordInput('');
-      await loadServerCapabilities(data.token);
-      refreshData();
-    } catch {
-      setAdminAuthStatus((prev) => ({ ...prev, backendAvailable: false, googleLoginAllowed: true }));
-      setAdminPasswordError(
-        'लाइव पासवर्ड सर्वर से संपर्क नहीं हो सका। कृपया "Google अकाउंट से एडमिन अनलॉक करें" का उपयोग करें या लाइव सर्वर URL जोड़ें।'
-      );
-    } finally {
-      setIsAdminAuthSubmitting(false);
+
+    const guard = readAttemptGuard();
+    if (guard.lockUntil > Date.now()) {
+      const waitSec = Math.ceil((guard.lockUntil - Date.now()) / 1000);
+      setAdminLockoutSec(waitSec);
+      setAdminPasswordError(`सुरक्षा लॉक सक्रिय है। कृपया ${waitSec} सेकंड बाद पुनः प्रयास करें।`);
+      return;
     }
-  };
 
-  const OWNER_ADMIN_EMAIL = 'igc3483@gmail.com';
+    const pass = adminPasswordInput.trim();
+    if (!pass) {
+      setAdminPasswordError('कृपया एडमिन पासवर्ड दर्ज करें।');
+      return;
+    }
 
-  const handleAdminGoogleLogin = async () => {
-    setAdminPasswordError('');
     setIsAdminAuthSubmitting(true);
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const cred = await signInWithPopup(auth, provider);
-      const signedEmail = (cred.user.email || '').trim().toLowerCase();
-      const idToken = await cred.user.getIdToken();
-
-      // Try live backend verification first if backend exists or not proven static
       if (adminAuthStatus.backendAvailable !== false) {
         try {
-          const resp = await fetch(apiUrl('/api/admin/google-login'), {
+          const resp = await fetch(apiUrl('/api/admin/login'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ idToken }),
+            body: JSON.stringify({ passcode: pass }),
           });
           if (resp.status !== 404 && isJsonResponse(resp)) {
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok || !data.token) {
-              await signOut(auth).catch(() => {});
-              setAdminPasswordError(data.error || 'अधिकृत Google एडमिन खाता सत्यापित नहीं हो सका।');
+              const waitSec = recordFailedPasswordAttempt();
+              setAdminPasswordError(
+                waitSec > 0
+                  ? `अनेक गलत प्रयास! ${waitSec} सेकंड प्रतीक्षा करें।`
+                  : data.error || 'अमान्य एडमिन पासवर्ड! पहुँच अस्वीकृत।'
+              );
+              if (data.needsFirstRunSetup) {
+                await loadServerCapabilities();
+              }
               return;
             }
+            clearFailedPasswordAttempts();
+            await syncVaultFromVerifiedPassword(pass);
             setAdminSessionToken(data.token);
+            setAdminPasswordInput('');
             await loadServerCapabilities(data.token);
             refreshData();
             return;
@@ -977,31 +1099,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         }
       }
 
-      // Static Hosting (e.g. GitHub Pages) verified via Firebase Auth Google Sign-In
-      if (!cred.user.emailVerified || signedEmail !== OWNER_ADMIN_EMAIL) {
-        await signOut(auth).catch(() => {});
-        setAdminPasswordError(
-          `अस्वीकृत Google खाता (${signedEmail || 'अज्ञात'})। एडमिन पैनल केवल अधिकृत ओनर ईमेल (${OWNER_ADMIN_EMAIL}) से ही अनलॉक होता है।`
-        );
-        return;
-      }
-
-      setAdminSessionToken('FIREBASE_AUTH_VERIFIED');
-      refreshData();
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'accindia.github.io';
-        setAdminPasswordError(
-          `Firebase Auth में डोमेन "${host}" अधिकृत नहीं है। कृपया Firebase Console → Authentication → Settings → Authorized domains में "${host}" जोड़ें।`
-        );
-      } else if (code === 'auth/popup-blocked') {
-        setAdminPasswordError('ब्राउज़र ने Google पॉपअप ब्लॉक कर दिया है। कृपया इस साइट के लिए Popups अनुमति दें और पुनः प्रयास करें।');
-      } else if (code === 'auth/popup-closed-by-user') {
-        setAdminPasswordError('Google लॉगिन पॉपअप बंद कर दिया गया। कृपया पुनः प्रयास करें।');
-      } else {
-        setAdminPasswordError('Google लॉगिन रद्द किया गया या विफल रहा। कृपया पुनः प्रयास करें।');
-      }
+      await verifyViaCloudVault(pass);
     } finally {
       setIsAdminAuthSubmitting(false);
     }
@@ -1011,8 +1109,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     const token = adminSessionToken;
     setAdminSessionToken(null);
     setAdminPasswordInput('');
-    await signOut(auth).catch(() => {});
-    if (token && token !== 'FIREBASE_AUTH_VERIFIED') {
+    if (token && token !== 'CLOUD_PASSCODE_VERIFIED') {
       try {
         await fetch(apiUrl('/api/admin/logout'), {
           method: 'POST',
@@ -1029,33 +1126,84 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     setPasswordModalError('');
     setPasswordModalMsg('');
 
-    if (newPassInput.trim().length < 6) {
+    const curPass = currentPassInput.trim();
+    const newPass = newPassInput.trim();
+    if (newPass.length < 6) {
       setPasswordModalError('नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए!');
       return;
     }
 
     try {
-      const resp = await fetch(apiUrl('/api/admin/change-password'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(adminSessionToken ? { Authorization: `Bearer ${adminSessionToken}` } : {}),
-        },
-        body: JSON.stringify({
-          currentPasscode: currentPassInput.trim(),
-          newPasscode: newPassInput.trim(),
-        }),
-      });
-      if (resp.status === 404 || !isJsonResponse(resp)) {
-        setPasswordModalError('Static Hosting पर पासवर्ड बदलना उपलब्ध नहीं है। लाइव बैकएंड सर्वर कनेक्ट करें।');
+      const [currentProofDigest, newPasscodeHash, newProofDigest] = await Promise.all([
+        deriveAdminProofDigest(curPass),
+        hashAdminVaultPasscode(newPass),
+        deriveAdminProofDigest(newPass),
+      ]);
+      const nonce = generateSyncNonce();
+
+      if (adminAuthStatus.backendAvailable) {
+        const resp = await fetch(apiUrl('/api/admin/change-password'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(adminSessionToken && adminSessionToken !== 'CLOUD_PASSCODE_VERIFIED'
+              ? { Authorization: `Bearer ${adminSessionToken}` }
+              : {}),
+          },
+          body: JSON.stringify({
+            currentPasscode: curPass,
+            newPasscode: newPass,
+          }),
+        });
+        if (resp.status !== 404 && isJsonResponse(resp)) {
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            setPasswordModalError(data.error || 'पासवर्ड बदलने में त्रुटि हुई।');
+            return;
+          }
+          await FirestoreService.changeAdminVaultPasscode(
+            currentProofDigest,
+            newPasscodeHash,
+            newProofDigest,
+            nonce
+          );
+          setCloudVaultHash(newPasscodeHash);
+          setPasswordModalMsg('एडमिन सुरक्षा पासवर्ड सफलतापूर्वक अपडेट हो गया!');
+          setCurrentPassInput('');
+          setNewPassInput('');
+          setTimeout(() => {
+            setShowPasswordModal(false);
+            setPasswordModalMsg('');
+          }, 2000);
+          return;
+        }
+      }
+
+      if (cloudVaultHash) {
+        const currentOk = await verifyAdminVaultPasscode(curPass, cloudVaultHash);
+        if (!currentOk) {
+          setPasswordModalError('वर्तमान एडमिन पासवर्ड गलत है!');
+          return;
+        }
+      }
+
+      const res = await FirestoreService.changeAdminVaultPasscode(
+        currentProofDigest,
+        newPasscodeHash,
+        newProofDigest,
+        nonce
+      );
+      if (!res.ok) {
+        setPasswordModalError(
+          res.error === 'INVALID_CURRENT_PASSCODE'
+            ? 'वर्तमान एडमिन पासवर्ड सत्यापित नहीं हुआ!'
+            : 'पासवर्ड अपडेट करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
+        );
         return;
       }
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        setPasswordModalError(data.error || 'पासवर्ड बदलने में त्रुटि हुई।');
-        return;
-      }
-      setPasswordModalMsg('एडमिन सुरक्षा पासवर्ड सफलतापूर्वक सर्वर पर अपडेट हो गया!');
+
+      setCloudVaultHash(newPasscodeHash);
+      setPasswordModalMsg('एडमिन सुरक्षा पासवर्ड सफलतापूर्वक अपडेट हो गया!');
       setCurrentPassInput('');
       setNewPassInput('');
       setTimeout(() => {
@@ -1063,7 +1211,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         setPasswordModalMsg('');
       }, 2000);
     } catch {
-      setPasswordModalError('सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।');
+      setPasswordModalError('पासवर्ड अपडेट करने में त्रुटि हुई। कृपया पुनः प्रयास करें।');
     }
   };
 
@@ -1968,12 +2116,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
   const rejectedMembers = members.filter((m) => m && m.status === 'rejected');
   const totalRevenue = verifiedMembers.length * 249;
 
-  // IF ADMIN IS LOCKED: SHOW SERVER-VERIFIED AUTH / FIRST-RUN SETUP SCREEN
+  // IF ADMIN IS LOCKED: SHOW PASSWORD-ONLY AUTH / FIRST-RUN SETUP SCREEN
   if (!isAdminUnlocked) {
-    const isStaticMode = adminAuthStatus.backendAvailable === false;
     return (
-      <div className="max-w-md mx-auto py-3 sm:py-6 pb-8 px-4 animate-fadeIn">
-        <div className="bg-white border border-gray-200 rounded-xl p-5 sm:p-7 shadow-md text-center space-y-4">
+      <div className="max-w-md mx-auto py-4 sm:py-8 pb-10 px-4 animate-fadeIn">
+        <div className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-7 shadow-lg text-center space-y-5">
           <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 mx-auto flex items-center justify-center border border-red-200 shadow-xs">
             <Lock className="w-6 h-6" />
           </div>
@@ -1981,20 +2128,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
           <div>
             <h2 className="text-lg sm:text-xl font-black font-display text-slate-900">
               {adminAuthStatus.needsFirstRunSetup
-                ? 'पहली बार सुरक्षित एडमिन पासवर्ड सेट करें'
-                : 'सुरक्षित एडमिन नियंत्रण कक्ष (Admin Panel)'}
+                ? 'पहली बार एडमिन पासवर्ड सेट करें'
+                : 'सुरक्षित एडमिन नियंत्रण कक्ष'}
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              {isStaticMode
-                ? 'Static Hosting मोड सक्रिय — अधिकृत ओनर Google अकाउंट से 1-क्लिक अनलॉक करें या लाइव सर्वर URL जोड़ें'
-                : adminAuthStatus.needsFirstRunSetup
-                ? 'सर्वर पर अभी तक कोई एडमिन पासवर्ड सेट नहीं है। पैनल सुरक्षित करने के लिए एक मजबूत पासवर्ड चुनें।'
-                : 'गोपनीयता और डेटा सुरक्षा हेतु सर्वर-सत्यापित एडमिन पासवर्ड या अधिकृत Google खाते से लॉगिन करें'}
+              {adminAuthStatus.needsFirstRunSetup
+                ? 'एक बार अपना सुरक्षित एडमिन पासवर्ड बनाएं — इसके बाद हमेशा इसी पासवर्ड से पूरा एडमिन पैनल खुलेगा।'
+                : 'पूरा एडमिन पैनल खोलने के लिए अपना गुप्त एडमिन पासवर्ड दर्ज करें'}
             </p>
           </div>
 
           {adminPasswordError && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-sm flex items-start gap-2 text-left leading-relaxed">
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-start gap-2 text-left leading-relaxed">
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               <span>{adminPasswordError}</span>
             </div>
@@ -2002,26 +2147,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
 
           {adminAuthStatus.loading ? (
             <div className="py-6 text-xs text-slate-500 font-semibold">
-              सर्वर सुरक्षा स्थिति जाँची जा रही है...
+              सुरक्षा स्थिति जाँची जा रही है...
+            </div>
+          ) : cloudVaultError && adminAuthStatus.backendAvailable === false ? (
+            <div className="space-y-3 py-2">
+              <p className="text-xs text-slate-600">
+                क्लाउड डेटाबेस से कनेक्ट नहीं हो सका। इंटरनेट जांचकर पुनः प्रयास करें।
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminAuthStatus((prev) => ({ ...prev, loading: true }));
+                  void loadServerCapabilities();
+                }}
+                className="w-full py-2.5 bg-[#2874f0] hover:bg-[#1258c7] text-white font-bold text-xs rounded-lg shadow-sm transition cursor-pointer"
+              >
+                पुनः कनेक्ट करें
+              </button>
             </div>
           ) : adminAuthStatus.needsFirstRunSetup ? (
             <form onSubmit={handleAdminClaim} className="space-y-4">
               <div className="text-left">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
-                  नया रूट एडमिन पासवर्ड (कम से कम 6 अक्षर)
+                  नया एडमिन पासवर्ड (कम से कम 6 अक्षर)
                 </label>
                 <div className="relative">
                   <Key className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
-                    type="password"
+                    type={showAdminPassInput ? 'text' : 'password'}
                     value={claimPasswordInput}
                     onChange={(e) => setClaimPasswordInput(e.target.value)}
-                    placeholder="नया एडमिन पासवर्ड बनाएं"
-                    className="w-full bg-white border border-gray-300 rounded-sm pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
+                    placeholder="नया एडमिन पासवर्ड लिखें"
+                    className="w-full bg-white border border-gray-300 rounded-lg pl-9 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
                     minLength={6}
                     required
                     autoFocus
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPassInput((p) => !p)}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="पासवर्ड दिखाएं/छुपाएं"
+                  >
+                    {showAdminPassInput ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
@@ -2032,11 +2201,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                 <div className="relative">
                   <Key className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
-                    type="password"
+                    type={showAdminPassInput ? 'text' : 'password'}
                     value={claimConfirmInput}
                     onChange={(e) => setClaimConfirmInput(e.target.value)}
                     placeholder="वही पासवर्ड दोबारा लिखें"
-                    className="w-full bg-white border border-gray-300 rounded-sm pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
+                    className="w-full bg-white border border-gray-300 rounded-lg pl-9 pr-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
                     minLength={6}
                     required
                   />
@@ -2046,100 +2215,56 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
               <button
                 type="submit"
                 disabled={isAdminAuthSubmitting}
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-sm shadow-sm transition cursor-pointer"
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-lg shadow-sm transition cursor-pointer"
               >
-                {isAdminAuthSubmitting ? 'सुरक्षित किया जा रहा है...' : 'पासवर्ड सेट करें व पैनल अनलॉक करें'}
+                {isAdminAuthSubmitting ? 'सुरक्षित किया जा रहा है...' : 'पासवर्ड सेट करें व एडमिन पैनल खोलें'}
               </button>
             </form>
           ) : (
-            <div className="space-y-3">
-              {adminAuthStatus.googleLoginAllowed && (
-                <button
-                  type="button"
-                  onClick={handleAdminGoogleLogin}
-                  disabled={isAdminAuthSubmitting}
-                  className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-xs rounded-sm shadow-sm transition cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Google अकाउंट से एडमिन अनलॉक करें</span>
-                </button>
-              )}
-
-              {!isStaticMode && (
-                <form onSubmit={handleAdminLogin} className="space-y-3 pt-1">
-                  <div className="text-left">
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      गुप्त एडमिन पासवर्ड (Admin Security Password)
-                    </label>
-                    <div className="relative">
-                      <Key className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                      <input
-                        type="password"
-                        value={adminPasswordInput}
-                        onChange={(e) => setAdminPasswordInput(e.target.value)}
-                        placeholder="सर्वर एडमिन पासवर्ड दर्ज करें"
-                        className="w-full bg-white border border-gray-300 rounded-sm pl-9 pr-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
-                        required
-                        autoFocus={!isStaticMode}
-                      />
-                    </div>
-                  </div>
-
+            <form onSubmit={handleAdminLogin} className="space-y-4">
+              <div className="text-left">
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  गुप्त एडमिन पासवर्ड (Admin Password)
+                </label>
+                <div className="relative">
+                  <Key className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                  <input
+                    type={showAdminPassInput ? 'text' : 'password'}
+                    value={adminPasswordInput}
+                    onChange={(e) => setAdminPasswordInput(e.target.value)}
+                    placeholder="एडमिन पासवर्ड दर्ज करें"
+                    className="w-full bg-white border border-gray-300 rounded-lg pl-9 pr-10 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-[#2874f0] font-mono-acc font-bold"
+                    disabled={adminLockoutSec > 0 || isAdminAuthSubmitting}
+                    required
+                    autoFocus
+                  />
                   <button
-                    type="submit"
-                    disabled={isAdminAuthSubmitting}
-                    className="w-full py-2.5 bg-[#2874f0] hover:bg-[#1258c7] disabled:opacity-60 text-white font-bold text-xs rounded-sm shadow-sm transition cursor-pointer"
+                    type="button"
+                    onClick={() => setShowAdminPassInput((p) => !p)}
+                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="पासवर्ड दिखाएं/छुपाएं"
                   >
-                    {isAdminAuthSubmitting ? 'सत्यापित किया जा रहा है...' : 'एडमिन पैनल अनलॉक करें'}
+                    {showAdminPassInput ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
-                </form>
-              )}
-
-              {isStaticMode && (
-                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-sm text-[11px] text-amber-900 text-left leading-relaxed">
-                  <strong>💡 सूचना:</strong> Static Hosting पर पासवर्ड फाइल उपलब्ध नहीं होती, इसलिए सुरक्षित <strong>Google अकाउंट अनलॉक</strong> डिफ़ॉल्ट रूप से सक्रिय है। यदि आपका लाइव Node सर्वर चल रहा है तो नीचे सर्वर URL जोड़कर पासवर्ड से भी लॉगिन कर सकते हैं।
                 </div>
-              )}
-
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowServerUrlConfig((prev) => !prev)}
-                  className="text-[11px] font-bold text-[#2874f0] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Server className="w-3.5 h-3.5" />
-                  <span>{showServerUrlConfig ? 'सर्वर URL सेटअप छुपाएं' : 'लाइव बैकएंड सर्वर URL जोड़ें (वैकल्पिक)'}</span>
-                </button>
-
-                {showServerUrlConfig && (
-                  <form onSubmit={handleSaveServerBaseUrl} className="mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-sm space-y-2 text-left">
-                    <label className="block text-[11px] font-bold text-slate-700">
-                      लाइव Backend Server URL (Cloud Run / Render):
-                    </label>
-                    <input
-                      type="url"
-                      value={serverUrlDraft}
-                      onChange={(e) => setServerUrlDraft(e.target.value)}
-                      placeholder="https://your-live-server.run.app"
-                      className="w-full bg-white border border-gray-300 rounded-sm px-2.5 py-1.5 text-xs text-slate-900 font-mono-acc"
-                    />
-                    {serverUrlStatusMsg && (
-                      <p className="text-[11px] font-semibold text-slate-700">{serverUrlStatusMsg}</p>
-                    )}
-                    <button
-                      type="submit"
-                      className="w-full py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] rounded-sm cursor-pointer"
-                    >
-                      सर्वर कनेक्शन सहेजें व जांचें
-                    </button>
-                  </form>
-                )}
               </div>
-            </div>
+
+              <button
+                type="submit"
+                disabled={isAdminAuthSubmitting || adminLockoutSec > 0}
+                className="w-full py-3 bg-[#2874f0] hover:bg-[#1258c7] disabled:opacity-60 text-white font-bold text-xs rounded-lg shadow-sm transition cursor-pointer"
+              >
+                {adminLockoutSec > 0
+                  ? `सुरक्षा लॉक (${adminLockoutSec}s)`
+                  : isAdminAuthSubmitting
+                  ? 'सत्यापित किया जा रहा है...'
+                  : 'एडमिन पैनल खोलें'}
+              </button>
+            </form>
           )}
 
           <div className="text-[11px] text-slate-400 border-t border-gray-100 pt-3">
-            <span>🛡️ सर्वर व Firebase Auth द्वारा सुरक्षित एडमिन सेशन</span>
+            <span>🛡️ एन्क्रिप्टेड पासवर्ड वॉल्ट द्वारा सुरक्षित एडमिन एक्सेस</span>
           </div>
         </div>
       </div>

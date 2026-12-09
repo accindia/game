@@ -155,3 +155,114 @@ export function getDisplayablePasswordForAdmin(stored?: string | null): string {
   if (isPasswordHashed(stored)) return '🔒 SHA-256 एन्क्रिप्टेड';
   return stored;
 }
+
+const ADMIN_PBKDF2_PREFIX = 'pbkdf2$100000$';
+
+export function generateSyncNonce(): string {
+  return generateSaltHex(12);
+}
+
+export async function deriveAdminProofDigest(plainPasscode: string): Promise<string> {
+  const clean = plainPasscode.trim();
+  return sha256Hex(`acc_admin_proof_v1:${clean}`);
+}
+
+export async function hashAdminVaultPasscode(plainPasscode: string): Promise<string> {
+  const clean = plainPasscode.trim();
+  if (!clean) return '';
+  const saltHex = generateSaltHex(16);
+
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    try {
+      const enc = new TextEncoder();
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(clean),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits']
+      );
+      const saltBytes = new Uint8Array(
+        saltHex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
+      );
+      const derivedBits = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: saltBytes,
+          iterations: 100000,
+          hash: 'SHA-256',
+        },
+        keyMaterial,
+        256
+      );
+      const digestHex = bytesToHex(new Uint8Array(derivedBits));
+      return `${ADMIN_PBKDF2_PREFIX}${saltHex}$${digestHex}`;
+    } catch {
+      // Fall through to multi-round SHA-256 fallback only if SubtleCrypto PBKDF2 fails
+    }
+  }
+
+  let acc = await sha256Hex(`${saltHex}:${clean}`);
+  for (let i = 0; i < 200; i++) {
+    acc = await sha256Hex(`${saltHex}:${acc}`);
+  }
+  return `${ADMIN_PBKDF2_PREFIX}${saltHex}$${acc}`;
+}
+
+export async function verifyAdminVaultPasscode(
+  enteredPlain: string,
+  storedHash?: string | null
+): Promise<boolean> {
+  if (!storedHash || !enteredPlain.trim()) return false;
+  const clean = enteredPlain.trim();
+  const trimmedStored = storedHash.trim();
+
+  if (trimmedStored.startsWith(ADMIN_PBKDF2_PREFIX)) {
+    const body = trimmedStored.slice(ADMIN_PBKDF2_PREFIX.length);
+    const sepIdx = body.indexOf('$');
+    if (sepIdx <= 0) return false;
+    const saltHex = body.slice(0, sepIdx);
+    const expectedHex = body.slice(sepIdx + 1);
+    if (!saltHex || !expectedHex) return false;
+
+    if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+      try {
+        const enc = new TextEncoder();
+        const keyMaterial = await crypto.subtle.importKey(
+          'raw',
+          enc.encode(clean),
+          { name: 'PBKDF2' },
+          false,
+          ['deriveBits']
+        );
+        const saltBytes = new Uint8Array(
+          saltHex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
+        );
+        const derivedBits = await crypto.subtle.deriveBits(
+          {
+            name: 'PBKDF2',
+            salt: saltBytes,
+            iterations: 100000,
+            hash: 'SHA-256',
+          },
+          keyMaterial,
+          256
+        );
+        const candidateHex = bytesToHex(new Uint8Array(derivedBits));
+        return timingSafeStringEqual(candidateHex, expectedHex);
+      } catch {
+        // fallback below
+      }
+    }
+
+    let acc = await sha256Hex(`${saltHex}:${clean}`);
+    for (let i = 0; i < 200; i++) {
+      acc = await sha256Hex(`${saltHex}:${acc}`);
+    }
+    return timingSafeStringEqual(acc, expectedHex);
+  }
+
+  const res = await verifyPassword(clean, trimmedStored);
+  return res.matched;
+}
+

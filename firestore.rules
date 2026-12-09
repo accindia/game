@@ -352,6 +352,28 @@ service cloud.firestore {
         && isValidOptionalString(data, 'feeling', 120);
     }
 
+    // 19. AdminVaultPublic & AdminVaultProof validation (PBKDF2 hash + write-only proof)
+    function isValidAdminVaultPublic(data) {
+      return data.keys().hasAll(['id', 'passcodeHash', 'syncNonce', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'passcodeHash', 'syncNonce', 'updatedAt'])
+        && data.id == 'vault'
+        && data.passcodeHash is string
+        && data.passcodeHash.size() >= 80 && data.passcodeHash.size() <= 140
+        && data.passcodeHash.matches('^pbkdf2\\$100000\\$[0-9a-f]{32}\\$[0-9a-f]{64}$')
+        && data.syncNonce is string && data.syncNonce.size() >= 12 && data.syncNonce.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAdminVaultProof(data) {
+      return data.keys().hasAll(['id', 'proofDigest', 'updatedNonce', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'proofDigest', 'prevProof', 'updatedNonce', 'updatedAt'])
+        && data.id == 'vault'
+        && data.proofDigest is string && data.proofDigest.size() == 64 && data.proofDigest.matches('^[0-9a-f]{64}$')
+        && isValidOptionalString(data, 'prevProof', 64)
+        && data.updatedNonce is string && data.updatedNonce.size() >= 12 && data.updatedNonce.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     // ===============================================================
     // COLLECTION RULES (DELETE PERMANENTLY LOCKED TO FALSE)
     // ===============================================================
@@ -509,6 +531,34 @@ service cloud.firestore {
         && isValidMomentPost(request.resource.data)
         && request.resource.data.id == resource.data.id
         && request.resource.data.authorAccId == resource.data.authorAccId;
+      allow delete: if false;
+    }
+
+    match /admin_vault_proof/{docId} {
+      allow read: if false;
+      allow create: if isValidId(docId)
+        && docId == 'vault'
+        && !exists(/databases/$(database)/documents/admin_vault_proof/vault)
+        && isValidAdminVaultProof(request.resource.data);
+      allow update: if isValidId(docId)
+        && docId == 'vault'
+        && isValidAdminVaultProof(request.resource.data)
+        && ('prevProof' in request.resource.data)
+        && request.resource.data.prevProof == resource.data.proofDigest;
+      allow delete: if false;
+    }
+
+    match /admin_vault_public/{docId} {
+      allow get: if isValidId(docId) && docId == 'vault';
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && docId == 'vault'
+        && !exists(/databases/$(database)/documents/admin_vault_public/vault)
+        && isValidAdminVaultPublic(request.resource.data);
+      allow update: if isValidId(docId)
+        && docId == 'vault'
+        && isValidAdminVaultPublic(request.resource.data)
+        && getAfter(/databases/$(database)/documents/admin_vault_proof/vault).data.updatedNonce == request.resource.data.syncNonce;
       allow delete: if false;
     }
 

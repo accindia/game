@@ -30,7 +30,7 @@ import {
 import { ClubService } from '../services/clubService';
 import { SoundFX } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
-import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
+import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth, getCachedBackendAvailability } from '../utils/apiBase';
 import {
   DrawGuessBoard,
   MicGrabBoard,
@@ -219,6 +219,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       );
       return;
     }
+    if (getCachedBackendAvailability() === false) return;
     await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/action`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -231,7 +232,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       onRequireLogin();
       return;
     }
-    if (!roomMatch) return;
+    if (!roomMatch || getCachedBackendAvailability() === false) return;
     const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/join`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -246,7 +247,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
   };
 
   const addBotToRoomMatch = async () => {
-    if (!currentUser || !roomMatch) return;
+    if (!currentUser || !roomMatch || getCachedBackendAvailability() === false) return;
     await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/bot`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -256,7 +257,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
   };
 
   const rematchRoomMatch = async () => {
-    if (!currentUser || !roomMatch) return;
+    if (!currentUser || !roomMatch || getCachedBackendAvailability() === false) return;
     setRewardedIds((prev) => {
       const next = { ...prev };
       delete next[roomMatch.id];

@@ -277,6 +277,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: string }).code) : '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         showToast('Google सत्यापन पॉपअप बंद किया गया।', 'info');
+      } else if (code === 'auth/unauthorized-domain') {
+        showToast('इस डोमेन के लिए Google 2FA सक्षम नहीं है। पासवर्ड व सुरक्षा प्रश्न सक्रिय हैं।', 'warning');
       } else {
         showToast('Google साइन-इन सत्यापन अभी उपलब्ध नहीं है या पॉपअप ब्लॉक है।', 'warning');
       }

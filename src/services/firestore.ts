@@ -10,6 +10,7 @@ import {
   where,
   limit,
   onSnapshot,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { LocalDb } from './localDb';
@@ -43,6 +44,9 @@ const CHAT_GROUPS_COL = 'chat_groups';
 const FRIENDSHIPS_COL = 'friendships';
 const SOCIAL_NOTIFICATIONS_COL = 'social_notifications';
 const MOMENTS_COL = 'moments';
+const ADMIN_VAULT_PUBLIC_COL = 'admin_vault_public';
+const ADMIN_VAULT_PROOF_COL = 'admin_vault_proof';
+const ADMIN_VAULT_DOC_ID = 'vault';
 
 const QUOTA_STORAGE_KEY = 'acc_firestore_write_quota_pt_day';
 const PENDING_SYNC_QUEUE_KEY = 'acc_pending_cloud_sync_v1';
@@ -1807,5 +1811,116 @@ export const FirestoreService = {
       return () => {};
     }
   },
+
+  async getAdminPublicVault(): Promise<{
+    exists: boolean;
+    passcodeHash: string | null;
+    updatedAt?: string;
+    error?: boolean;
+  }> {
+    try {
+      const snap = await withTimeout(
+        getDoc(doc(db, ADMIN_VAULT_PUBLIC_COL, ADMIN_VAULT_DOC_ID)),
+        4500,
+        'getAdminPublicVault'
+      );
+      if (!snap.exists()) {
+        return { exists: false, passcodeHash: null };
+      }
+      const data = snap.data() as { passcodeHash?: string; updatedAt?: string };
+      return {
+        exists: true,
+        passcodeHash: typeof data?.passcodeHash === 'string' ? data.passcodeHash : null,
+        updatedAt: data?.updatedAt,
+      };
+    } catch (err) {
+      if (isFirestorePermissionError(err)) {
+        handleFirestoreError(err, OperationType.GET, `${ADMIN_VAULT_PUBLIC_COL}/${ADMIN_VAULT_DOC_ID}`);
+      }
+      return { exists: false, passcodeHash: null, error: true };
+    }
+  },
+
+  async createAdminVault(
+    passcodeHash: string,
+    proofDigest: string,
+    syncNonce: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const now = new Date().toISOString();
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, ADMIN_VAULT_PROOF_COL, ADMIN_VAULT_DOC_ID), {
+        id: ADMIN_VAULT_DOC_ID,
+        proofDigest,
+        updatedNonce: syncNonce,
+        updatedAt: now,
+      });
+      batch.set(doc(db, ADMIN_VAULT_PUBLIC_COL, ADMIN_VAULT_DOC_ID), {
+        id: ADMIN_VAULT_DOC_ID,
+        passcodeHash,
+        syncNonce,
+        updatedAt: now,
+      });
+      await withTimeout(batch.commit(), 5000, 'createAdminVault');
+      return { ok: true };
+    } catch (err) {
+      if (isFirestorePermissionError(err)) {
+        return { ok: false, error: 'ALREADY_EXISTS_OR_DENIED' };
+      }
+      if (isFirestoreQuotaError(err)) {
+        markFirestoreWritePaused(err);
+        return { ok: false, error: 'QUOTA_EXCEEDED' };
+      }
+      return { ok: false, error: 'NETWORK_ERROR' };
+    }
+  },
+
+  async syncAdminVaultIfMissing(
+    passcodeHash: string,
+    proofDigest: string,
+    syncNonce: string
+  ): Promise<boolean> {
+    const status = await this.getAdminPublicVault();
+    if (status.error || status.exists) return status.exists;
+    const created = await this.createAdminVault(passcodeHash, proofDigest, syncNonce);
+    return created.ok;
+  },
+
+  async changeAdminVaultPasscode(
+    currentProofDigest: string,
+    newPasscodeHash: string,
+    newProofDigest: string,
+    syncNonce: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const now = new Date().toISOString();
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, ADMIN_VAULT_PROOF_COL, ADMIN_VAULT_DOC_ID), {
+        id: ADMIN_VAULT_DOC_ID,
+        proofDigest: newProofDigest,
+        prevProof: currentProofDigest,
+        updatedNonce: syncNonce,
+        updatedAt: now,
+      });
+      batch.set(doc(db, ADMIN_VAULT_PUBLIC_COL, ADMIN_VAULT_DOC_ID), {
+        id: ADMIN_VAULT_DOC_ID,
+        passcodeHash: newPasscodeHash,
+        syncNonce,
+        updatedAt: now,
+      });
+      await withTimeout(batch.commit(), 5000, 'changeAdminVaultPasscode');
+      return { ok: true };
+    } catch (err) {
+      if (isFirestorePermissionError(err)) {
+        return { ok: false, error: 'INVALID_CURRENT_PASSCODE' };
+      }
+      if (isFirestoreQuotaError(err)) {
+        markFirestoreWritePaused(err);
+        return { ok: false, error: 'QUOTA_EXCEEDED' };
+      }
+      return { ok: false, error: 'NETWORK_ERROR' };
+    }
+  },
 };
+
 

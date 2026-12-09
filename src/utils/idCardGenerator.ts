@@ -33,8 +33,8 @@ export async function drawIdCardFront(
   const W = 840;
   const H = 1320;
 
-  // Load Official Logo (Bundled Vite asset -> ./acc_logo.jpg -> /acc_logo.jpg)
-  const logoImg = await loadImage(ACC_LOGO_URL) || await loadImage('./acc_logo.jpg') || await loadImage('/acc_logo.jpg');
+  // Load Official Logo (Bundled Vite asset -> ./acc_logo.jpg)
+  const logoImg = await loadImage(ACC_LOGO_URL) || await loadImage('./acc_logo.jpg');
 
   // 1. Background gradient - Deep Luxury Slate Navy
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
@@ -450,8 +450,8 @@ export async function drawIdCardBack(
   const W = 840;
   const H = 1320;
 
-  // Load Official Logo (Bundled Vite asset -> ./acc_logo.jpg -> /acc_logo.jpg)
-  const logoImg = await loadImage(ACC_LOGO_URL) || await loadImage('./acc_logo.jpg') || await loadImage('/acc_logo.jpg');
+  // Load Official Logo (Bundled Vite asset -> ./acc_logo.jpg)
+  const logoImg = await loadImage(ACC_LOGO_URL) || await loadImage('./acc_logo.jpg');
 
   // 1. Background gradient - Deep Luxury Slate Navy
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);

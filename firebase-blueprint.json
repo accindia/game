@@ -354,6 +354,31 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "authorAccId", "authorName", "text", "visibility", "likes", "comments", "createdAt"]
+    },
+    "AdminVaultPublic": {
+      "title": "AdminVaultPublic",
+      "description": "Irreversible salted PBKDF2-SHA256 admin passcode verifier (never stores plaintext password)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32, "pattern": "^vault$" },
+        "passcodeHash": { "type": "string", "maxLength": 140 },
+        "syncNonce": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "passcodeHash", "syncNonce", "updatedAt"]
+    },
+    "AdminVaultProof": {
+      "title": "AdminVaultProof",
+      "description": "Write-only non-readable commitment proof protecting admin passcode updates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32, "pattern": "^vault$" },
+        "proofDigest": { "type": "string", "maxLength": 64 },
+        "prevProof": { "type": "string", "maxLength": 64 },
+        "updatedNonce": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "proofDigest", "updatedNonce", "updatedAt"]
     }
   },
   "firestore": {
@@ -428,6 +453,14 @@
     "/moments/{momentId}": {
       "schema": "MomentPost",
       "description": "Community moments feed posts, likes, and comments"
+    },
+    "/admin_vault_public/{docId}": {
+      "schema": "AdminVaultPublic",
+      "description": "PBKDF2 admin passcode hash verifier for static/live hosting"
+    },
+    "/admin_vault_proof/{docId}": {
+      "schema": "AdminVaultProof",
+      "description": "Non-readable commitment proof protecting admin passcode rotation"
     }
   }
 }

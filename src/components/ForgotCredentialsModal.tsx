@@ -150,6 +150,12 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
   const handleSendOtp = async (preferredChannel?: 'email' | 'whatsapp') => {
     if (!foundMember || isSendingOtp) return;
     setErrorMsg('');
+    if (getCachedBackendAvailability() === false) {
+      setErrorMsg(
+        'इस Static होस्टिंग पर लाइव OTP सर्वर सक्रिय नहीं है — कृपया "सुरक्षा उत्तर" या "12-अंकों का UPI UTR नंबर" विकल्प चुनकर तुरंत पासवर्ड रीसेट करें।'
+      );
+      return;
+    }
     setIsSendingOtp(true);
     try {
       const targetChannel =
@@ -243,6 +249,11 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
       }
       if (!otpInput.trim()) {
         setErrorMsg('कृपया 6-अंकों का OTP कोड दर्ज करें।');
+        return;
+      }
+
+      if (getCachedBackendAvailability() === false) {
+        setErrorMsg('OTP सर्वर उपलब्ध नहीं है। कृपया "सुरक्षा उत्तर" या "UPI UTR नंबर" विकल्प चुनें।');
         return;
       }
 
