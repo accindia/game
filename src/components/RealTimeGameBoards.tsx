@@ -52,7 +52,9 @@ interface DrawGuessBoardProps {
   match: MultiplayerGameMatch;
   currentUserAccId: string;
   liveExtraStroke?: { matchId: string; segment: DrawStrokeSegment } | null;
+  batchFirestoreMode?: boolean;
   onSendStroke: (segment: DrawStrokeSegment) => void;
+  onSendStrokeBatch?: (segments: DrawStrokeSegment[]) => void;
   onClearCanvas: () => void;
   onSubmitGuess: (guess: string) => void;
 }
@@ -61,7 +63,9 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
   match,
   currentUserAccId,
   liveExtraStroke,
+  batchFirestoreMode = false,
   onSendStroke,
+  onSendStrokeBatch,
   onClearCanvas,
   onSubmitGuess,
 }) => {
@@ -74,12 +78,44 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
   const drawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
   const lastEmitAtRef = useRef(0);
+  const pendingBatchRef = useRef<DrawStrokeSegment[]>([]);
+  const batchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [color, setColor] = useState('#0f172a');
   const [brushSize, setBrushSize] = useState(5);
   const [guessText, setGuessText] = useState('');
 
-  // Render full persisted strokes whenever boardState changes
+  const flushBatchNow = () => {
+    if (batchTimerRef.current) {
+      clearTimeout(batchTimerRef.current);
+      batchTimerRef.current = null;
+    }
+    if (pendingBatchRef.current.length === 0) return;
+    const toSend = [...pendingBatchRef.current];
+    pendingBatchRef.current = [];
+    if (onSendStrokeBatch) {
+      onSendStrokeBatch(toSend);
+    } else if (toSend.length > 0) {
+      toSend.forEach((seg) => onSendStroke(seg));
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (batchTimerRef.current) clearTimeout(batchTimerRef.current);
+    };
+  }, []);
+
+  // Reset buffered strokes when round or drawer changes
+  useEffect(() => {
+    pendingBatchRef.current = [];
+    if (batchTimerRef.current) {
+      clearTimeout(batchTimerRef.current);
+      batchTimerRef.current = null;
+    }
+  }, [match.id, match.round, state.drawerSlot]);
+
+  // Render full persisted strokes (+ any unflushed local strokes) whenever boardState changes
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -108,6 +144,14 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const seg of state.strokes || []) {
+      ctx.strokeStyle = seg.color || '#0f172a';
+      ctx.lineWidth = seg.width || 4;
+      ctx.beginPath();
+      ctx.moveTo(seg.x0 * canvas.width, seg.y0 * canvas.height);
+      ctx.lineTo(seg.x1 * canvas.width, seg.y1 * canvas.height);
+      ctx.stroke();
+    }
+    for (const seg of pendingBatchRef.current) {
       ctx.strokeStyle = seg.color || '#0f172a';
       ctx.lineWidth = seg.width || 4;
       ctx.beginPath();
@@ -160,6 +204,23 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
     ctx.stroke();
   };
 
+  const queueOrSendSegment = (seg: DrawStrokeSegment) => {
+    if (batchFirestoreMode && onSendStrokeBatch) {
+      pendingBatchRef.current.push(seg);
+      if (pendingBatchRef.current.length >= 16) {
+        flushBatchNow();
+      } else if (!batchTimerRef.current) {
+        batchTimerRef.current = setTimeout(flushBatchNow, 1100);
+      }
+      return;
+    }
+    const now = Date.now();
+    if (now - lastEmitAtRef.current >= 32) {
+      lastEmitAtRef.current = now;
+      onSendStroke(seg);
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawer || match.status !== 'playing') return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -175,7 +236,11 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
       width: brushSize,
     };
     paintLocalSegment(dotSeg);
-    onSendStroke(dotSeg);
+    if (batchFirestoreMode && onSendStrokeBatch) {
+      queueOrSendSegment(dotSeg);
+    } else {
+      onSendStroke(dotSeg);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -187,7 +252,7 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
       return;
     }
     const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
-    if (dist < 0.008) return;
+    if (dist < (batchFirestoreMode ? 0.015 : 0.008)) return;
 
     const seg: DrawStrokeSegment = {
       x0: prev.x,
@@ -199,17 +264,15 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
     };
     paintLocalSegment(seg);
     lastPtRef.current = pt;
-
-    const now = Date.now();
-    if (now - lastEmitAtRef.current >= 32) {
-      lastEmitAtRef.current = now;
-      onSendStroke(seg);
-    }
+    queueOrSendSegment(seg);
   };
 
   const handlePointerUp = () => {
     drawingRef.current = false;
     lastPtRef.current = null;
+    if (batchFirestoreMode && onSendStrokeBatch) {
+      flushBatchNow();
+    }
   };
 
   const handleGuessForm = (e: React.FormEvent) => {
@@ -292,7 +355,14 @@ export const DrawGuessBoard: React.FC<DrawGuessBoardProps> = ({
             </div>
             <button
               type="button"
-              onClick={onClearCanvas}
+              onClick={() => {
+                pendingBatchRef.current = [];
+                if (batchTimerRef.current) {
+                  clearTimeout(batchTimerRef.current);
+                  batchTimerRef.current = null;
+                }
+                onClearCanvas();
+              }}
               className="px-3 py-1 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-[11px] font-black flex items-center gap-1 cursor-pointer"
             >
               <Eraser className="w-3.5 h-3.5" />

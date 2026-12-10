@@ -277,6 +277,9 @@ service cloud.firestore {
         && isValidOptionalString(data, 'cinemaUpdatedAt', 64)
         && isValidOptionalString(data, 'roomMode', 32)
         && isValidOptionalString(data, 'activeMusicMood', 32)
+        && isValidOptionalString(data, 'activeGameMatchId', 128)
+        && isValidOptionalString(data, 'activeGameType', 40)
+        && (!('micRequests' in data) || data.micRequests == null || (data.micRequests is list && data.micRequests.size() <= 30 && (data.micRequests.size() == 0 || data.micRequests[0] is map)))
         && isValidOptionalString(data, 'updatedAt', 64)
         && isValidOptionalBool(data, 'isLocked')
         && isValidOptionalNumber(data, 'totalGiftsCoins', 0, 100000000)
@@ -331,7 +334,8 @@ service cloud.firestore {
         && isValidOptionalNumber(data, 'entryCoins', 0, 10000)
         && isValidOptionalNumber(data, 'prizeXp', 0, 10000)
         && isValidOptionalNumber(data, 'prizeCoins', 0, 50000)
-        && isValidOptionalNumber(data, 'round', 0, 100);
+        && isValidOptionalNumber(data, 'round', 0, 100)
+        && (!('chat' in data) || data.chat == null || (data.chat is list && data.chat.size() <= 40 && (data.chat.size() == 0 || data.chat[0] is map)));
     }
 
     // 18. MomentPost validation (Facebook-style community posts)

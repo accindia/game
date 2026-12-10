@@ -52,6 +52,7 @@ import { VoiceRoomLiveGameDock } from './VoiceRoomLiveGameDock';
 import { SoundFX, startAmbientMusic, stopAmbientMusic } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
 import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
+import { createMatchFirestore } from '../utils/firestoreGamesEngine';
 import castleNightBg from '../assets/images/weplay_castle_night_1796290467262.jpg';
 import neonHeartBg from '../assets/images/weplay_neon_heart_1796290467631.jpg';
 import skyPalaceBg from '../assets/images/weplay_sky_palace_1796290466855.jpg';
@@ -1723,7 +1724,37 @@ export const PartyRoomView: React.FC<PartyRoomViewProps> = ({
   const handleLaunchRoomGame = async (gameType: MultiplayerGameType | null, withBot = false) => {
     if (!activeRoom || !currentUser) return;
     if (backendAvailable === false) {
-      showToast('लाइव इन-रूम गेम डॉक के लिए मल्टीप्लेयर गेम्स टैब का उपयोग करें।', 'info');
+      if (gameType === null) {
+        const clearedRoom: PartyRoom = {
+          ...activeRoom,
+          activeGameMatchId: null,
+          activeGameType: null,
+        };
+        upsertRoom(clearedRoom);
+        await ClubService.savePartyRoom(clearedRoom);
+        SoundFX.tap();
+        return;
+      }
+      const created = await createMatchFirestore({
+        gameType,
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        avatarUrl: currentUser.avatarUrl || '',
+        withBot,
+      });
+      if (!created) {
+        showToast('रूम गेम शुरू नहीं हो सका — कृपया दोबारा प्रयास करें।', 'error');
+        return;
+      }
+      const nextRoom: PartyRoom = {
+        ...activeRoom,
+        activeGameMatchId: created.id,
+        activeGameType: gameType,
+      };
+      upsertRoom(nextRoom);
+      await ClubService.savePartyRoom(nextRoom);
+      SoundFX.tap();
       return;
     }
     const res = await fetch(apiUrl(`/api/voice/rooms/${encodeURIComponent(activeRoom.id)}/game`), {

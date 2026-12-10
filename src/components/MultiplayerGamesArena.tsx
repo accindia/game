@@ -33,6 +33,24 @@ import { SoundFX } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
 import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth } from '../utils/apiBase';
 import {
+  applyActionFirestore,
+  applyMatchActionPure,
+  addBotFirestore,
+  BOT_ACC_ID,
+  buildFreshMatchObject,
+  createMatchFirestore,
+  DRAW_WORD_BANK,
+  getBotShapeStrokes,
+  joinMatchFirestore,
+  openMicGrabBuzzerFirestore,
+  quickMatchFirestore,
+  QUIZ_ANSWER_INDICES,
+  rematchFirestore,
+  runBotStepFirestore,
+  sendChatFirestore,
+  startWaitingMatchFirestore,
+} from '../utils/firestoreGamesEngine';
+import {
   DrawGuessBoard,
   MicGrabBoard,
   DiceFace3D,
@@ -426,6 +444,11 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   const [soloBingoCalled, setSoloBingoCalled] = useState<number[]>([]);
   const [soloBingoWinner, setSoloBingoWinner] = useState<'player' | 'bot' | null>(null);
 
+  // Solo Draw & Guess and Solo Mic Grab interactive AI match states
+  const [soloDrawMatch, setSoloDrawMatch] = useState<MultiplayerGameMatch | null>(null);
+  const [soloMicMatch, setSoloMicMatch] = useState<MultiplayerGameMatch | null>(null);
+  const soloSyntheticRewardedRef = useRef<string | null>(null);
+
   const [apiBusy, setApiBusy] = useState(false);
 
   const upsertLocalMatch = (updated: MultiplayerGameMatch) => {
@@ -445,7 +468,9 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
 
     const unsubFirestore = ClubService.subscribeToGameMatches((fsMatches) => {
       if (closed) return;
-      setMatches((prev) => (prev.length === 0 ? fsMatches : prev));
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        setMatches(fsMatches);
+      }
     });
 
     const loadInitialMatches = () => {
@@ -588,18 +613,213 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
     });
   }, [activeMatch?.status, activeMatch?.id, activeMatch?.winnerAccId]);
 
+  // Host-only Firestore automation for live matches when static hosting (GitHub Pages) is active
+  useEffect(() => {
+    if (backendAvailable !== false || !activeMatch || !currentUser) return;
+    if (activeMatch.status !== 'playing') return;
+    if (activeMatch.hostAccId !== currentUser.accId) return;
+
+    const hasBot = activeMatch.players.some((p) => p.accId === BOT_ACC_ID);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    if (activeMatch.gameType === 'mic_grab') {
+      try {
+        const st = JSON.parse(activeMatch.boardState) as { phase?: string; grabbedByAccId?: string };
+        if (st.phase === 'ready') {
+          timer = setTimeout(() => {
+            void openMicGrabBuzzerFirestore(activeMatch.id);
+          }, 1500);
+        } else if (hasBot && st.phase === 'open') {
+          timer = setTimeout(() => {
+            void runBotStepFirestore(activeMatch.id);
+          }, 1850);
+        } else if (hasBot && st.phase === 'answering' && st.grabbedByAccId === BOT_ACC_ID) {
+          timer = setTimeout(() => {
+            void runBotStepFirestore(activeMatch.id);
+          }, 1300);
+        }
+      } catch {}
+    } else if (hasBot) {
+      let delayMs: number | null = null;
+      try {
+        if (
+          (activeMatch.gameType === 'tictactoe' ||
+            activeMatch.gameType === 'ludo_sprint' ||
+            activeMatch.gameType === 'lucky_bingo') &&
+          activeMatch.currentTurnAccId === BOT_ACC_ID
+        ) {
+          delayMs = 650;
+        } else if (activeMatch.gameType === 'number_clash') {
+          const st = JSON.parse(activeMatch.boardState) as { picks?: Record<string, number[]> };
+          if ((st.picks?.[BOT_ACC_ID]?.length || 0) < (activeMatch.round || 1)) delayMs = 700;
+        } else if (activeMatch.gameType === 'quiz_battle') {
+          const st = JSON.parse(activeMatch.boardState) as { answers?: Record<string, number[]> };
+          if ((st.answers?.[BOT_ACC_ID]?.length || 0) < QUIZ_ANSWER_INDICES.length) delayMs = 950;
+        } else if (activeMatch.gameType === 'whos_spy') {
+          const st = JSON.parse(activeMatch.boardState) as {
+            phase?: string;
+            clues?: { accId: string }[];
+            votes?: Record<string, string>;
+          };
+          if (
+            (st.phase === 'clue' && !(st.clues || []).some((c) => c.accId === BOT_ACC_ID)) ||
+            (st.phase === 'vote' && !st.votes?.[BOT_ACC_ID])
+          ) {
+            delayMs = 850;
+          }
+        } else if (activeMatch.gameType === 'draw_guess') {
+          const st = JSON.parse(activeMatch.boardState) as {
+            wordIdx: number;
+            drawerSlot: number;
+            strokes: DrawStrokeSegment[];
+          };
+          const drawerAccId = activeMatch.players[st.drawerSlot % activeMatch.players.length]?.accId;
+          const word = DRAW_WORD_BANK[st.wordIdx % DRAW_WORD_BANK.length];
+          if (drawerAccId === BOT_ACC_ID) {
+            if ((st.strokes || []).length < getBotShapeStrokes(word.id).length) delayMs = 650;
+          } else if ((st.strokes || []).length >= 5) {
+            delayMs = 2600;
+          }
+        }
+      } catch {}
+
+      if (delayMs !== null) {
+        timer = setTimeout(() => {
+          void runBotStepFirestore(activeMatch.id);
+        }, delayMs);
+      }
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [
+    backendAvailable,
+    activeMatch?.id,
+    activeMatch?.status,
+    activeMatch?.updatedAt,
+    activeMatch?.boardState,
+    activeMatch?.currentTurnAccId,
+    activeMatch?.round,
+    currentUser?.accId,
+  ]);
+
+  // Solo AI Draw & Guess automation
+  useEffect(() => {
+    if (soloModeGame !== 'draw_guess' || !soloDrawMatch || soloDrawMatch.status !== 'playing') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const st = JSON.parse(soloDrawMatch.boardState) as {
+        wordIdx: number;
+        drawerSlot: number;
+        strokes: DrawStrokeSegment[];
+      };
+      const drawerAccId = soloDrawMatch.players[st.drawerSlot % soloDrawMatch.players.length]?.accId;
+      const word = DRAW_WORD_BANK[st.wordIdx % DRAW_WORD_BANK.length];
+
+      if (drawerAccId === BOT_ACC_ID) {
+        const template = getBotShapeStrokes(word.id);
+        const curLen = (st.strokes || []).length;
+        if (curLen < template.length) {
+          timer = setTimeout(() => {
+            const batch = template.slice(curLen, curLen + 2);
+            const res = applyMatchActionPure(soloDrawMatch, BOT_ACC_ID, 'draw_stroke_batch', { segments: batch });
+            if (res.updated) setSoloDrawMatch(res.updated);
+          }, 520);
+        }
+      } else if ((st.strokes || []).length >= 5) {
+        timer = setTimeout(() => {
+          const samples = ['Star', 'House', 'Sun', 'Tree', 'Car', word.aliases[0]];
+          const pick = Math.random() < 0.45 ? word.aliases[0] : samples[Math.floor(Math.random() * samples.length)];
+          const res = applyMatchActionPure(soloDrawMatch, BOT_ACC_ID, 'draw_guess', { guess: pick });
+          if (res.updated) setSoloDrawMatch(res.updated);
+        }, 2100);
+      }
+    } catch {}
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [soloModeGame, soloDrawMatch]);
+
+  // Solo AI Mic Grab Showdown automation
+  useEffect(() => {
+    if (soloModeGame !== 'mic_grab' || !soloMicMatch || soloMicMatch.status !== 'playing') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const st = JSON.parse(soloMicMatch.boardState) as {
+        phase: 'ready' | 'open' | 'answering';
+        grabbedByAccId: string;
+        qIdx: number;
+      };
+      if (st.phase === 'ready') {
+        timer = setTimeout(() => {
+          setSoloMicMatch((prev) => {
+            if (!prev || prev.status !== 'playing') return prev;
+            const parsed = JSON.parse(prev.boardState);
+            if (parsed.phase !== 'ready') return prev;
+            return {
+              ...prev,
+              boardState: JSON.stringify({
+                ...parsed,
+                phase: 'open',
+                openedAt: Date.now(),
+                grabbedByAccId: '',
+                grabbedByName: '',
+                grabReactionMs: 0,
+                log: '🎤 बज़र लाइव है! सबसे तेज़ माइक पकड़ें!',
+              }),
+              updatedAt: new Date().toISOString(),
+            };
+          });
+        }, 1500);
+      } else if (st.phase === 'open') {
+        timer = setTimeout(() => {
+          const res = applyMatchActionPure(soloMicMatch, BOT_ACC_ID, 'mic_grab_press', {});
+          if (res.updated) setSoloMicMatch(res.updated);
+        }, 1750);
+      } else if (st.phase === 'answering' && st.grabbedByAccId === BOT_ACC_ID) {
+        timer = setTimeout(() => {
+          const correctOpt = QUIZ_ANSWER_INDICES[st.qIdx % QUIZ_ANSWER_INDICES.length];
+          const opt = Math.random() < 0.68 ? correctOpt : Math.floor(Math.random() * 4);
+          const res = applyMatchActionPure(soloMicMatch, BOT_ACC_ID, 'mic_answer', { optionIndex: opt });
+          if (res.updated) setSoloMicMatch(res.updated);
+        }, 1350);
+      }
+    } catch {}
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [soloModeGame, soloMicMatch]);
+
+  // Award XP & Coins once when a synthetic Solo Draw/Mic match finishes
+  useEffect(() => {
+    const finishedSolo =
+      soloModeGame === 'draw_guess' && soloDrawMatch?.status === 'finished'
+        ? soloDrawMatch
+        : soloModeGame === 'mic_grab' && soloMicMatch?.status === 'finished'
+        ? soloMicMatch
+        : null;
+    if (!finishedSolo || !currentUser) return;
+    if (soloSyntheticRewardedRef.current === finishedSolo.id) return;
+    soloSyntheticRewardedRef.current = finishedSolo.id;
+    const isWin = finishedSolo.winnerAccId === currentUser.accId;
+    void awardSoloReward(isWin ? finishedSolo.prizeXp : 30, isWin ? finishedSolo.prizeCoins : 20, isWin);
+  }, [soloModeGame, soloDrawMatch?.id, soloDrawMatch?.status, soloMicMatch?.id, soloMicMatch?.status, currentUser?.accId]);
+
   const launchOfflineSoloFallback = (gameId: MultiplayerGameType) => {
-    const soloSupported: MultiplayerGameType[] = ['whos_spy', 'lucky_bingo', 'tictactoe', 'ludo_sprint', 'quiz_battle', 'number_clash'];
+    const soloSupported: MultiplayerGameType[] = [
+      'whos_spy',
+      'draw_guess',
+      'mic_grab',
+      'lucky_bingo',
+      'tictactoe',
+      'ludo_sprint',
+      'quiz_battle',
+      'number_clash',
+    ];
     const resolvedGame = soloSupported.includes(gameId) ? gameId : 'quiz_battle';
-    SoundFX.tap();
-    setActiveMatchId(null);
-    setSoloModeGame(resolvedGame);
-    showToast(
-      resolvedGame === gameId
-        ? '🤖 ऑफ़लाइन/स्टैटिक मोड: Smart AI Solo बोर्ड तैयार है!'
-        : '🤖 इस होस्टिंग पर ऑफ़लाइन क्विज़ / AI मोड शुरू किया गया है!',
-      'info'
-    );
+    startSoloGame(resolvedGame);
+    showToast('🤖 Smart AI Solo बोर्ड तैयार है!', 'info');
   };
 
   const handleCreateLiveMatch = async (gameId: MultiplayerGameType) => {
@@ -608,7 +828,28 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       return;
     }
     if (backendAvailable === false) {
-      launchOfflineSoloFallback(gameId);
+      if (apiBusy) return;
+      setApiBusy(true);
+      try {
+        const created = await createMatchFirestore({
+          gameType: gameId,
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+        });
+        if (!created) {
+          launchOfflineSoloFallback(gameId);
+          return;
+        }
+        SoundFX.tap();
+        upsertLocalMatch(created);
+        setSoloModeGame(null);
+        setActiveMatchId(created.id);
+        showToast('🎮 लाइव मल्टीप्लेयर रूम तैयार है! दोस्तों को जोड़ें या AI बॉट जोड़ें।', 'success');
+      } finally {
+        setApiBusy(false);
+      }
       return;
     }
     if (apiBusy) return;
@@ -627,7 +868,21 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       });
       if (res.status === 404 || !isJsonResponse(res)) {
         setBackendAvailable(false);
-        launchOfflineSoloFallback(gameId);
+        const created = await createMatchFirestore({
+          gameType: gameId,
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+        });
+        if (!created) {
+          launchOfflineSoloFallback(gameId);
+          return;
+        }
+        SoundFX.tap();
+        upsertLocalMatch(created);
+        setSoloModeGame(null);
+        setActiveMatchId(created.id);
         return;
       }
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
@@ -637,6 +892,7 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       }
       SoundFX.tap();
       upsertLocalMatch(data.match);
+      setSoloModeGame(null);
       setActiveMatchId(data.match.id);
     } catch {
       launchOfflineSoloFallback(gameId);
@@ -656,7 +912,20 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       return;
     }
     if (backendAvailable === false) {
-      launchOfflineSoloFallback(match.gameType);
+      const res = await joinMatchFirestore(match.id, {
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        avatarUrl: currentUser.avatarUrl || '',
+      });
+      if (res.match) {
+        SoundFX.tap();
+        upsertLocalMatch(res.match);
+        setSoloModeGame(null);
+        setActiveMatchId(res.match.id);
+      } else {
+        showToast(res.error || 'मैच जॉइन नहीं हो सका।', 'error');
+      }
       return;
     }
     try {
@@ -672,7 +941,20 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       });
       if (res.status === 404 || !isJsonResponse(res)) {
         setBackendAvailable(false);
-        launchOfflineSoloFallback(match.gameType);
+        const fsRes = await joinMatchFirestore(match.id, {
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+        });
+        if (fsRes.match) {
+          SoundFX.tap();
+          upsertLocalMatch(fsRes.match);
+          setSoloModeGame(null);
+          setActiveMatchId(fsRes.match.id);
+        } else {
+          showToast(fsRes.error || 'मैच जॉइन नहीं हो सका।', 'error');
+        }
         return;
       }
       const data = (await res.json()) as { ok?: boolean; match?: MultiplayerGameMatch; error?: string };
@@ -689,7 +971,17 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   };
 
   const handleAddBotToLiveMatch = async (matchId: string) => {
-    if (!currentUser || backendAvailable === false) return;
+    if (!currentUser) return;
+    if (backendAvailable === false) {
+      const res = await addBotFirestore(matchId, currentUser.accId);
+      if (res.match) {
+        SoundFX.tap();
+        upsertLocalMatch(res.match);
+      } else {
+        showToast(res.error || 'AI बॉट नहीं जोड़ा जा सका।', 'warning');
+      }
+      return;
+    }
     try {
       const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/bot`), {
         method: 'POST',
@@ -710,7 +1002,17 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   };
 
   const handleStartWaitingMatch = async (matchId: string) => {
-    if (!currentUser || backendAvailable === false) return;
+    if (!currentUser) return;
+    if (backendAvailable === false) {
+      const res = await startWaitingMatchFirestore(matchId, currentUser.accId);
+      if (res.match) {
+        SoundFX.tap();
+        upsertLocalMatch(res.match);
+      } else {
+        showToast(res.error || 'मैच शुरू नहीं हो सका।', 'warning');
+      }
+      return;
+    }
     try {
       const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/start`), {
         method: 'POST',
@@ -736,7 +1038,35 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       return;
     }
     if (backendAvailable === false) {
-      launchOfflineSoloFallback(gameId);
+      if (apiBusy) return;
+      setApiBusy(true);
+      try {
+        const res = await quickMatchFirestore({
+          gameType: gameId,
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          withBot,
+        });
+        if (!res.match) {
+          launchOfflineSoloFallback(gameId);
+          return;
+        }
+        SoundFX.tap();
+        upsertLocalMatch(res.match);
+        setSoloModeGame(null);
+        setActiveMatchId(res.match.id);
+        if (res.paired) {
+          showToast('⚡ लाइव प्रतिद्वंद्वी मिल गया — मैच शुरू!', 'success');
+        } else if (withBot) {
+          showToast('🤖 Smart AI लाइव बोर्ड तैयार है!', 'success');
+        } else {
+          showToast('⚡ लाइव रूम बन गया — दूसरे खिलाड़ी के जुड़ते ही शुरू होगा!', 'info');
+        }
+      } finally {
+        setApiBusy(false);
+      }
       return;
     }
     if (apiBusy) return;
@@ -756,7 +1086,22 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       });
       if (res.status === 404 || !isJsonResponse(res)) {
         setBackendAvailable(false);
-        launchOfflineSoloFallback(gameId);
+        const fsRes = await quickMatchFirestore({
+          gameType: gameId,
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          withBot,
+        });
+        if (!fsRes.match) {
+          launchOfflineSoloFallback(gameId);
+          return;
+        }
+        SoundFX.tap();
+        upsertLocalMatch(fsRes.match);
+        setSoloModeGame(null);
+        setActiveMatchId(fsRes.match.id);
         return;
       }
       const data = (await res.json()) as {
@@ -786,7 +1131,22 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
   };
 
   const handleRematch = async (matchId: string) => {
-    if (!currentUser || backendAvailable === false) return;
+    if (!currentUser) return;
+    if (backendAvailable === false) {
+      const res = await rematchFirestore(matchId, currentUser.accId);
+      if (res.match) {
+        SoundFX.tap();
+        setRewardedMatchIds((prev) => {
+          const copy = { ...prev };
+          delete copy[matchId];
+          return copy;
+        });
+        upsertLocalMatch(res.match);
+      } else {
+        showToast(res.error || 'रीमैच शुरू नहीं हो सका।', 'warning');
+      }
+      return;
+    }
     try {
       const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/rematch`), {
         method: 'POST',
@@ -825,7 +1185,15 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       );
       return;
     }
-    if (backendAvailable === false) return;
+    if (backendAvailable === false) {
+      const updated = await sendChatFirestore(matchId, {
+        accId: currentUser.accId,
+        name: currentUser.fullName,
+        text,
+      });
+      if (updated) upsertLocalMatch(updated);
+      return;
+    }
     try {
       const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(matchId)}/chat`), {
         method: 'POST',
@@ -861,7 +1229,15 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       );
       return true;
     }
-    if (backendAvailable === false) return false;
+    if (backendAvailable === false) {
+      const res = await applyActionFirestore(activeMatch.id, currentUser.accId, actionType, payload);
+      if (res.match) {
+        upsertLocalMatch(res.match);
+        return true;
+      }
+      if (res.error) showToast(res.error, 'warning');
+      return false;
+    }
     try {
       const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(activeMatch.id)}/action`), {
         method: 'POST',
@@ -945,12 +1321,38 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
       onRequireLogin();
       return;
     }
-    if (gameType === 'draw_guess' || gameType === 'mic_grab') {
-      void handleQuickMatch(gameType, true);
-      return;
-    }
     SoundFX.tap();
+    setActiveMatchId(null);
     setSoloModeGame(gameType);
+    soloSyntheticRewardedRef.current = null;
+    if (gameType === 'draw_guess') {
+      setSoloDrawMatch(
+        buildFreshMatchObject({
+          gameType: 'draw_guess',
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          withBot: true,
+        })
+      );
+    } else {
+      setSoloDrawMatch(null);
+    }
+    if (gameType === 'mic_grab') {
+      setSoloMicMatch(
+        buildFreshMatchObject({
+          gameType: 'mic_grab',
+          accId: currentUser.accId,
+          fullName: currentUser.fullName,
+          level: playerProfile?.level || 1,
+          avatarUrl: currentUser.avatarUrl || '',
+          withBot: true,
+        })
+      );
+    } else {
+      setSoloMicMatch(null);
+    }
     setSoloTttCells(Array(9).fill(null));
     setSoloTttTurn('X');
     setSoloTttStatus('playing');
@@ -1572,14 +1974,18 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           );
         })()}
 
-        {/* LIVE GAME 7: GUESS MY DRAWING (REAL-TIME CANVAS + WEBSOCKET) */}
+        {/* LIVE GAME 7: GUESS MY DRAWING (REAL-TIME CANVAS + WEBSOCKET / FIRESTORE BATCH) */}
         {activeMatch.gameType === 'draw_guess' && currentUser && activeMatch.status !== 'waiting' && (
           <DrawGuessBoard
             match={activeMatch}
             currentUserAccId={currentUser.accId}
             liveExtraStroke={liveStrokeEvent}
+            batchFirestoreMode={backendAvailable === false}
             onSendStroke={(segment) => {
               void sendLiveMatchAction('draw_stroke', { segment }, true);
+            }}
+            onSendStrokeBatch={(segments) => {
+              void sendLiveMatchAction('draw_stroke_batch', { segments }, false);
             }}
             onClearCanvas={() => {
               SoundFX.tap();
@@ -2037,6 +2443,104 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
             )}
           </div>
         )}
+        {soloModeGame === 'draw_guess' && soloDrawMatch && (() => {
+          const winnerPlayer = soloDrawMatch.players.find((p) => p.accId === soloDrawMatch.winnerAccId);
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                {soloDrawMatch.players.map((p) => (
+                  <div key={p.accId} className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                    <span className="font-black text-slate-900 truncate">{p.fullName}</span>
+                    <span className="font-mono font-black text-emerald-700">{p.score} अंक</span>
+                  </div>
+                ))}
+              </div>
+              <DrawGuessBoard
+                match={soloDrawMatch}
+                currentUserAccId={currentUser.accId}
+                batchFirestoreMode={false}
+                onSendStroke={(segment) => {
+                  const res = applyMatchActionPure(soloDrawMatch, currentUser.accId, 'draw_stroke', { segment });
+                  if (res.updated) setSoloDrawMatch(res.updated);
+                }}
+                onClearCanvas={() => {
+                  SoundFX.tap();
+                  const res = applyMatchActionPure(soloDrawMatch, currentUser.accId, 'draw_clear', {});
+                  if (res.updated) setSoloDrawMatch(res.updated);
+                }}
+                onSubmitGuess={(guess) => {
+                  SoundFX.tap();
+                  const res = applyMatchActionPure(soloDrawMatch, currentUser.accId, 'draw_guess', { guess });
+                  if (res.updated) setSoloDrawMatch(res.updated);
+                  else if (res.error) showToast(res.error, 'warning');
+                }}
+              />
+              {soloDrawMatch.status === 'finished' && (
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2.5">
+                  <p className="text-sm font-black text-emerald-950">
+                    {soloDrawMatch.winnerAccId === currentUser.accId
+                      ? '🏆 शानदार जीत! आपने Draw & Guess जीत लिया!'
+                      : `मैच समाप्त! विजेता: ${winnerPlayer?.fullName || 'AI बॉट'}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => startSoloGame('draw_guess')}
+                    className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                  >
+                    फिर से खेलें
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {soloModeGame === 'mic_grab' && soloMicMatch && (() => {
+          const winnerPlayer = soloMicMatch.players.find((p) => p.accId === soloMicMatch.winnerAccId);
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                {soloMicMatch.players.map((p) => (
+                  <div key={p.accId} className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between">
+                    <span className="font-black text-slate-900 truncate">{p.fullName}</span>
+                    <span className="font-mono font-black text-rose-700">{p.score} अंक</span>
+                  </div>
+                ))}
+              </div>
+              <MicGrabBoard
+                match={soloMicMatch}
+                currentUserAccId={currentUser.accId}
+                questions={QUIZ_QUESTIONS}
+                onGrabMic={() => {
+                  SoundFX.tap();
+                  const res = applyMatchActionPure(soloMicMatch, currentUser.accId, 'mic_grab_press', {});
+                  if (res.updated) setSoloMicMatch(res.updated);
+                }}
+                onAnswerQuestion={(optionIndex) => {
+                  SoundFX.tap();
+                  const res = applyMatchActionPure(soloMicMatch, currentUser.accId, 'mic_answer', { optionIndex });
+                  if (res.updated) setSoloMicMatch(res.updated);
+                }}
+              />
+              {soloMicMatch.status === 'finished' && (
+                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-center space-y-2.5">
+                  <p className="text-sm font-black text-rose-950">
+                    {soloMicMatch.winnerAccId === currentUser.accId
+                      ? '🏆 माइक बज़र चैंपियन! आपने AI बॉट को हराया!'
+                      : `मैच समाप्त! विजेता: ${winnerPlayer?.fullName || 'AI बॉट'}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => startSoloGame('mic_grab')}
+                    className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                  >
+                    फिर से खेलें
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -2198,13 +2702,13 @@ export const MultiplayerGamesArena: React.FC<MultiplayerGamesArenaProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`text-[10.5px] font-black px-2.5 py-1 rounded-xl border flex items-center gap-1 ${
-                wsConnected
+                wsConnected || backendAvailable === false
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-slate-100 text-slate-600 border-slate-200'
               }`}
             >
               <Wifi className="w-3 h-3" />
-              <span>{onlineCount} ऑनलाइन</span>
+              <span>{backendAvailable === false ? 'लाइव PvP सिंक' : `${onlineCount} ऑनलाइन`}</span>
             </span>
             <div className="text-[11px] font-black text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl tabular-nums">
               🪙 {playerProfile?.coins ?? 0} · 🏆 {playerProfile?.wins ?? 0} जीत

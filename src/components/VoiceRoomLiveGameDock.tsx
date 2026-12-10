@@ -32,6 +32,18 @@ import { SoundFX } from '../utils/soundFx';
 import { showToast } from '../utils/appFeedback';
 import { apiUrl, wsUrl, isJsonResponse, probeBackendHealth, getCachedBackendAvailability } from '../utils/apiBase';
 import {
+  addBotFirestore,
+  applyActionFirestore,
+  BOT_ACC_ID,
+  DRAW_WORD_BANK,
+  getBotShapeStrokes,
+  joinMatchFirestore,
+  openMicGrabBuzzerFirestore,
+  QUIZ_ANSWER_INDICES,
+  rematchFirestore,
+  runBotStepFirestore,
+} from '../utils/firestoreGamesEngine';
+import {
   DrawGuessBoard,
   MicGrabBoard,
   DiceFace3D,
@@ -108,6 +120,7 @@ interface VoiceRoomLiveGameDockProps {
 export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
   room,
   currentUser,
+  playerProfile,
   onRequireLogin,
   onProfileUpdated,
   onLaunchRoomGame,
@@ -118,11 +131,27 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
   const [spyClue, setSpyClue] = useState('');
   const [liveStroke, setLiveStroke] = useState<{ matchId: string; segment: DrawStrokeSegment; ts: number } | null>(null);
   const [rewardedIds, setRewardedIds] = useState<Record<string, boolean>>({});
+  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(() => getCachedBackendAvailability());
   const wsRef = useRef<WebSocket | null>(null);
+
+  const upsertMatch = (updated: MultiplayerGameMatch) => {
+    setMatches((prev) =>
+      prev.some((m) => m.id === updated.id)
+        ? prev.map((m) => (m.id === updated.id ? updated : m))
+        : [updated, ...prev]
+    );
+  };
 
   useEffect(() => {
     let closed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const unsubFirestore = ClubService.subscribeToGameMatches((fsMatches) => {
+      if (closed) return;
+      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        setMatches(fsMatches);
+      }
+    });
 
     const connect = () => {
       if (closed) return;
@@ -143,11 +172,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
           if (msg.type === 'matches:sync' && Array.isArray(msg.matches)) {
             setMatches(msg.matches);
           } else if (msg.type === 'match:update' && msg.match) {
-            setMatches((prev) =>
-              prev.some((m) => m.id === msg.match!.id)
-                ? prev.map((m) => (m.id === msg.match!.id ? msg.match! : m))
-                : [msg.match!, ...prev]
-            );
+            upsertMatch(msg.match);
           } else if (msg.type === 'draw:stroke' && msg.matchId && msg.segment) {
             setLiveStroke({ matchId: msg.matchId, segment: msg.segment, ts: Date.now() });
           }
@@ -159,7 +184,9 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
     };
 
     probeBackendHealth().then((available) => {
-      if (closed || !available) return;
+      if (closed) return;
+      setBackendAvailable(available);
+      if (!available) return;
       fetch(apiUrl('/api/games/matches'))
         .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
         .then((d: { ok?: boolean; matches?: MultiplayerGameMatch[] } | null) => {
@@ -171,6 +198,7 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
 
     return () => {
       closed = true;
+      unsubFirestore();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
     };
@@ -205,6 +233,97 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
     });
   }, [roomMatch?.id, roomMatch?.status, roomMatch?.winnerAccId]);
 
+  // Host-only Firestore automation for Voice Room live games on static hosting
+  useEffect(() => {
+    if (backendAvailable !== false || !roomMatch || !currentUser) return;
+    if (roomMatch.status !== 'playing') return;
+    if (roomMatch.hostAccId !== currentUser.accId) return;
+
+    const hasBot = roomMatch.players.some((p) => p.accId === BOT_ACC_ID);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    if (roomMatch.gameType === 'mic_grab') {
+      try {
+        const st = JSON.parse(roomMatch.boardState) as { phase?: string; grabbedByAccId?: string };
+        if (st.phase === 'ready') {
+          timer = setTimeout(() => {
+            void openMicGrabBuzzerFirestore(roomMatch.id);
+          }, 1500);
+        } else if (hasBot && st.phase === 'open') {
+          timer = setTimeout(() => {
+            void runBotStepFirestore(roomMatch.id);
+          }, 1850);
+        } else if (hasBot && st.phase === 'answering' && st.grabbedByAccId === BOT_ACC_ID) {
+          timer = setTimeout(() => {
+            void runBotStepFirestore(roomMatch.id);
+          }, 1300);
+        }
+      } catch {}
+    } else if (hasBot) {
+      let delayMs: number | null = null;
+      try {
+        if (
+          (roomMatch.gameType === 'tictactoe' ||
+            roomMatch.gameType === 'ludo_sprint' ||
+            roomMatch.gameType === 'lucky_bingo') &&
+          roomMatch.currentTurnAccId === BOT_ACC_ID
+        ) {
+          delayMs = 650;
+        } else if (roomMatch.gameType === 'number_clash') {
+          const st = JSON.parse(roomMatch.boardState) as { picks?: Record<string, number[]> };
+          if ((st.picks?.[BOT_ACC_ID]?.length || 0) < (roomMatch.round || 1)) delayMs = 700;
+        } else if (roomMatch.gameType === 'quiz_battle') {
+          const st = JSON.parse(roomMatch.boardState) as { answers?: Record<string, number[]> };
+          if ((st.answers?.[BOT_ACC_ID]?.length || 0) < QUIZ_ANSWER_INDICES.length) delayMs = 950;
+        } else if (roomMatch.gameType === 'whos_spy') {
+          const st = JSON.parse(roomMatch.boardState) as {
+            phase?: string;
+            clues?: { accId: string }[];
+            votes?: Record<string, string>;
+          };
+          if (
+            (st.phase === 'clue' && !(st.clues || []).some((c) => c.accId === BOT_ACC_ID)) ||
+            (st.phase === 'vote' && !st.votes?.[BOT_ACC_ID])
+          ) {
+            delayMs = 850;
+          }
+        } else if (roomMatch.gameType === 'draw_guess') {
+          const st = JSON.parse(roomMatch.boardState) as {
+            wordIdx: number;
+            drawerSlot: number;
+            strokes: DrawStrokeSegment[];
+          };
+          const drawerAccId = roomMatch.players[st.drawerSlot % roomMatch.players.length]?.accId;
+          const word = DRAW_WORD_BANK[st.wordIdx % DRAW_WORD_BANK.length];
+          if (drawerAccId === BOT_ACC_ID) {
+            if ((st.strokes || []).length < getBotShapeStrokes(word.id).length) delayMs = 650;
+          } else if ((st.strokes || []).length >= 5) {
+            delayMs = 2600;
+          }
+        }
+      } catch {}
+
+      if (delayMs !== null) {
+        timer = setTimeout(() => {
+          void runBotStepFirestore(roomMatch.id);
+        }, delayMs);
+      }
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [
+    backendAvailable,
+    roomMatch?.id,
+    roomMatch?.status,
+    roomMatch?.updatedAt,
+    roomMatch?.boardState,
+    roomMatch?.currentTurnAccId,
+    roomMatch?.round,
+    currentUser?.accId,
+  ]);
+
   const sendAction = async (actionType: string, payload: Record<string, unknown>) => {
     if (!roomMatch || !currentUser) return;
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -219,7 +338,15 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       );
       return;
     }
-    if (getCachedBackendAvailability() === false) return;
+    if (backendAvailable === false) {
+      const res = await applyActionFirestore(roomMatch.id, currentUser.accId, actionType, payload);
+      if (res.match) {
+        upsertMatch(res.match);
+      } else if (res.error) {
+        showToast(res.error, 'warning');
+      }
+      return;
+    }
     await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/action`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -232,14 +359,29 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
       onRequireLogin();
       return;
     }
-    if (!roomMatch || getCachedBackendAvailability() === false) return;
+    if (!roomMatch) return;
+    if (backendAvailable === false) {
+      const res = await joinMatchFirestore(roomMatch.id, {
+        accId: currentUser.accId,
+        fullName: currentUser.fullName,
+        level: playerProfile?.level || 1,
+        avatarUrl: currentUser.avatarUrl || '',
+      });
+      if (res.match) {
+        SoundFX.tap();
+        upsertMatch(res.match);
+      } else if (res.error) {
+        showToast(res.error, 'warning');
+      }
+      return;
+    }
     const res = await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/join`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         accId: currentUser.accId,
         fullName: currentUser.fullName,
-        level: 1,
+        level: playerProfile?.level || 1,
         avatarUrl: currentUser.avatarUrl || '',
       }),
     }).catch(() => null);
@@ -247,7 +389,17 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
   };
 
   const addBotToRoomMatch = async () => {
-    if (!currentUser || !roomMatch || getCachedBackendAvailability() === false) return;
+    if (!currentUser || !roomMatch) return;
+    if (backendAvailable === false) {
+      const res = await addBotFirestore(roomMatch.id, currentUser.accId);
+      if (res.match) {
+        SoundFX.tap();
+        upsertMatch(res.match);
+      } else if (res.error) {
+        showToast(res.error, 'warning');
+      }
+      return;
+    }
     await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/bot`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -257,12 +409,22 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
   };
 
   const rematchRoomMatch = async () => {
-    if (!currentUser || !roomMatch || getCachedBackendAvailability() === false) return;
+    if (!currentUser || !roomMatch) return;
     setRewardedIds((prev) => {
       const next = { ...prev };
       delete next[roomMatch.id];
       return next;
     });
+    if (backendAvailable === false) {
+      const res = await rematchFirestore(roomMatch.id, currentUser.accId);
+      if (res.match) {
+        SoundFX.tap();
+        upsertMatch(res.match);
+      } else if (res.error) {
+        showToast(res.error, 'warning');
+      }
+      return;
+    }
     await fetch(apiUrl(`/api/games/${encodeURIComponent(roomMatch.id)}/rematch`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -445,7 +607,9 @@ export const VoiceRoomLiveGameDock: React.FC<VoiceRoomLiveGameDockProps> = ({
                   match={roomMatch}
                   currentUserAccId={currentUser.accId}
                   liveExtraStroke={liveStroke}
+                  batchFirestoreMode={backendAvailable === false}
                   onSendStroke={(segment) => void sendAction('draw_stroke', { segment })}
+                  onSendStrokeBatch={(segments) => void sendAction('draw_stroke_batch', { segments })}
                   onClearCanvas={() => void sendAction('draw_clear', {})}
                   onSubmitGuess={(guess) => void sendAction('draw_guess', { guess })}
                 />
