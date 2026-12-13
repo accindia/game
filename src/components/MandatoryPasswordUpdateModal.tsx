@@ -14,6 +14,8 @@ import {
 import { Member } from '../types';
 import { StorageService } from '../services/storage';
 import { AccLogo } from '../assets/logo';
+import { updateMemberFirebaseAuthPassword } from '../utils/firebaseAuthLink';
+import { auth } from '../services/firebase';
 
 interface MandatoryPasswordUpdateModalProps {
   currentUser: Member;
@@ -55,17 +57,22 @@ export const MandatoryPasswordUpdateModal: React.FC<MandatoryPasswordUpdateModal
     setIsSubmitting(true);
 
     try {
+      await updateMemberFirebaseAuthPassword(currentUser.accId, newPassword.trim()).catch(() => false);
       const updated = await StorageService.updateMemberPasswordAndClearFlag(
         currentUser.accId,
         newPassword.trim(),
         securityQuestion,
         securityAnswer.trim()
       );
+      const activeUid = auth.currentUser?.uid;
+      if (updated && activeUid && updated.ownerUid !== activeUid) {
+        StorageService.updateMember(updated.accId, { ownerUid: activeUid });
+      }
 
       if (updated) {
         setIsSuccess(true);
         setTimeout(() => {
-          onPasswordUpdated(updated);
+          onPasswordUpdated(activeUid ? { ...updated, ownerUid: activeUid } : updated);
         }, 1500);
       } else {
         setErrorMessage('पासवर्ड अपडेट करने में समस्या आई। कृपया पुनः प्रयास करें।');

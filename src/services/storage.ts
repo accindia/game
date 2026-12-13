@@ -19,6 +19,7 @@ import {
   CourseLesson,
   MomentPost,
 } from '../types';
+import { auth } from './firebase';
 import { FirestoreService } from './firestore';
 import { LocalDb } from './localDb';
 import {
@@ -26,6 +27,11 @@ import {
   isFestivalItemExpired,
 } from '../utils/festivalPanchangEngine';
 import { hashPassword } from '../utils/passwordCrypto';
+import {
+  ensureAnonymousSessionIfUnauthenticated,
+  getFirebaseAuthDiagnostics,
+  isAdminAuthActive,
+} from '../utils/firebaseAuthLink';
 
 let inMemorySiteConfig: SiteConfig | null = null;
 const memoryKVStore: Record<string, string> = {};
@@ -1125,7 +1131,7 @@ export const StorageService = {
           cloudAuditsRes,
           configRes,
         ] = await Promise.allSettled([
-          FirestoreService.getMembers(),
+          FirestoreService.getMembersWithStatus(),
           FirestoreService.getTransactions(),
           FirestoreService.getReferrals(),
           FirestoreService.getWithdrawals(),
@@ -1138,13 +1144,16 @@ export const StorageService = {
           FirestoreService.getSiteConfigDetailed(),
         ]);
 
-        const cloudMembers = cloudMembersRes.status === 'fulfilled' ? cloudMembersRes.value : [];
+        const cloudMembersOk = cloudMembersRes.status === 'fulfilled' && cloudMembersRes.value.ok;
+        const cloudMembers = cloudMembersRes.status === 'fulfilled' ? cloudMembersRes.value.members : [];
         if (cloudMembers.length > 0) {
           this.mergeMembersWithCloud(cloudMembers, true);
         }
 
-        // Safely backfill any non-seed local members missing from Firestore
-        await this.syncUnsyncedLocalMembersToCloud(cloudMembers);
+        // Safely backfill any non-seed local members missing from Firestore ONLY when server fetch succeeded
+        if (cloudMembersOk) {
+          await this.syncUnsyncedLocalMembersToCloud(cloudMembers);
+        }
 
         const cloudTxs = cloudTxsRes.status === 'fulfilled' ? cloudTxsRes.value : [];
         if (cloudTxs.length > 0) {
@@ -1259,9 +1268,21 @@ export const StorageService = {
     forceRetryAll: boolean = false
   ): Promise<{ pushed: number; unsyncedRemaining: number }> {
     try {
-      const cloudList = Array.isArray(cloudMembersSnapshot)
-        ? cloudMembersSnapshot
-        : await FirestoreService.getMembers();
+      await auth.authStateReady?.().catch(() => {});
+      if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+        await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+      }
+
+      let cloudList: Member[] = [];
+      if (Array.isArray(cloudMembersSnapshot)) {
+        cloudList = cloudMembersSnapshot;
+      } else {
+        const res = await FirestoreService.getMembersWithStatus();
+        if (!res.ok) {
+          return { pushed: 0, unsyncedRemaining: 0 };
+        }
+        cloudList = res.members;
+      }
       const cloudIds = new Set(
         cloudList.map((m) => (m.accId || m.id || '').trim().toUpperCase()).filter(Boolean)
       );
@@ -1272,6 +1293,24 @@ export const StorageService = {
           attemptedCloudBackfillIds.delete(key);
           return false;
         }
+        if (
+          m.ownerUid &&
+          !isAdminAuthActive() &&
+          auth.currentUser?.uid !== m.ownerUid
+        ) {
+          return false;
+        }
+        if (
+          !auth.currentUser?.uid &&
+          !isAdminAuthActive() &&
+          (Number(m.walletBalance || 0) > 0 ||
+            Number(m.totalEarnings || 0) > 0 ||
+            Number(m.swisEarnings || 0) > 0 ||
+            Number(m.twisEarnings || 0) > 0 ||
+            Boolean(m.realAppLinkApproved))
+        ) {
+          return false;
+        }
         if (!forceRetryAll && attemptedCloudBackfillIds.has(key)) return false;
         return true;
       });
@@ -1280,6 +1319,12 @@ export const StorageService = {
       for (const unsynced of localOnlyRealMembers) {
         const key = unsynced.accId.trim().toUpperCase();
         attemptedCloudBackfillIds.add(key);
+        if (!auth.currentUser?.uid && !isAdminAuthActive()) {
+          const existsCheck = await FirestoreService.checkMemberExistsInCloud(key);
+          if (existsCheck !== 'missing') {
+            continue;
+          }
+        }
         const res = await FirestoreService.saveMemberDetailed(unsynced);
         if (res.ok) {
           pushed += 1;
@@ -1332,7 +1377,16 @@ export const StorageService = {
         sponsor.totalEarnings = Number((sponsor.totalEarnings + 150).toFixed(2));
         sponsor.twisEarnings = Number((sponsor.twisEarnings + 150).toFixed(2));
         this.saveMembers(members);
-        await FirestoreService.updateMember(sponsor.accId, sponsor, sponsor);
+        await FirestoreService.updateMember(
+          sponsor.accId,
+          {
+            referralsCount: sponsor.referralsCount,
+            walletBalance: sponsor.walletBalance,
+            totalEarnings: sponsor.totalEarnings,
+            twisEarnings: sponsor.twisEarnings,
+          },
+          sponsor
+        );
 
         const referrals = this.getReferrals();
         const refRecord: ReferralRecord = {

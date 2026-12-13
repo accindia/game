@@ -131,6 +131,15 @@ import {
   deriveAdminProofDigest,
   generateSyncNonce,
 } from '../utils/passwordCrypto';
+import {
+  ensureAdminFirebaseSession,
+  ensureAdminAuthUidOnly,
+  claimAdminOperatorRecord,
+  syncAdminFirebaseAuthPassword,
+  clearAdminOperatorLocalMarker,
+  getFirebaseAuthDiagnostics,
+  FIREBASE_PROVIDERS_CONSOLE_URL,
+} from '../utils/firebaseAuthLink';
 
 interface AdminPanelProps {
   onRefresh: () => void;
@@ -170,10 +179,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     bbpsConfigured: boolean;
     emailOtpConfigured: boolean;
   } | null>(null);
+  const [firebaseOperatorStatus, setFirebaseOperatorStatus] = useState<{
+    uid: string | null;
+    claimed: boolean;
+    providerDisabled: boolean;
+  }>({ uid: null, claimed: false, providerDisabled: false });
 
   // Main Admin Navigation Tab
   const [adminTab, setAdminTab] = useState<
-    'members' | 'form_responses' | 'profile_audits' | 'withdrawals' | 'passbook' | 'website_cms' | 'chat_monitor' | 'club_moderation'
+    'members' | 'gaming_users' | 'form_responses' | 'profile_audits' | 'withdrawals' | 'passbook' | 'website_cms' | 'chat_monitor' | 'club_moderation'
   >('members');
   const [formResponseModalMember, setFormResponseModalMember] = useState<Member | null>(null);
 
@@ -453,6 +467,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
   const [filterPlan, setFilterPlan] = useState<'ALL' | PlanType>('ALL');
   const [filterStatus, setFilterStatus] = useState<'ALL' | VerificationStatus>('ALL');
   const [filterSponsor, setFilterSponsor] = useState<'ALL' | 'WITH_SPONSOR' | 'COMMISSION_PENDING' | 'COMMISSION_PAID' | 'DIRECT'>('ALL');
+  const [gamingSearchQuery, setGamingSearchQuery] = useState('');
+  const [gamingStatusFilter, setGamingStatusFilter] = useState<'ALL' | 'ACTIVE' | 'BLOCKED' | 'WITH_SPONSOR'>('ALL');
+  const [gamingViewMode, setGamingViewMode] = useState<'cards' | 'table'>('cards');
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [actionSuccess, setActionSuccess] = useState('');
 
@@ -627,7 +644,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
 
   // Directly navigate & smoothly scroll admin straight to the target section/tab
   const handleSelectAdminTab = (
-    tab: 'members' | 'form_responses' | 'profile_audits' | 'withdrawals' | 'passbook' | 'website_cms' | 'chat_monitor' | 'club_moderation'
+    tab: 'members' | 'gaming_users' | 'form_responses' | 'profile_audits' | 'withdrawals' | 'passbook' | 'website_cms' | 'chat_monitor' | 'club_moderation'
   ) => {
     setAdminTab(tab);
     setTimeout(() => {
@@ -961,7 +978,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
               await loadServerCapabilities();
               return;
             }
+            const preAuth = await ensureAdminAuthUidOnly(pass);
             await FirestoreService.syncAdminVaultIfMissing(passcodeHash, proofDigest, nonce);
+            let opClaimed = false;
+            if (preAuth.uid) {
+              opClaimed = await claimAdminOperatorRecord(preAuth.uid, proofDigest);
+            }
+            setFirebaseOperatorStatus({
+              uid: preAuth.uid,
+              claimed: opClaimed,
+              providerDisabled: preAuth.providerDisabled,
+            });
             setCloudVaultHash(passcodeHash);
             setAdminSessionToken(data.token);
             setClaimPasswordInput('');
@@ -975,6 +1002,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         }
       }
 
+      const preAuthStatic = await ensureAdminAuthUidOnly(pass);
       const created = await FirestoreService.createAdminVault(passcodeHash, proofDigest, nonce);
       if (!created.ok) {
         if (created.error === 'ALREADY_EXISTS_OR_DENIED') {
@@ -986,6 +1014,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         return;
       }
 
+      let opClaimedStatic = false;
+      if (preAuthStatic.uid) {
+        opClaimedStatic = await claimAdminOperatorRecord(preAuthStatic.uid, proofDigest);
+      }
+      setFirebaseOperatorStatus({
+        uid: preAuthStatic.uid,
+        claimed: opClaimedStatic,
+        providerDisabled: preAuthStatic.providerDisabled,
+      });
       clearFailedPasswordAttempts();
       setCloudVaultHash(passcodeHash);
       setCloudVaultError(false);
@@ -1039,6 +1076,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     }
 
     clearFailedPasswordAttempts();
+    const proofDigest = await deriveAdminProofDigest(pass);
+    const opRes = await ensureAdminFirebaseSession(pass, proofDigest);
+    setFirebaseOperatorStatus({
+      uid: opRes.uid,
+      claimed: opRes.operatorClaimed,
+      providerDisabled: opRes.providerDisabled,
+    });
     setAdminSessionToken('CLOUD_PASSCODE_VERIFIED');
     setAdminPasswordInput('');
     refreshData();
@@ -1087,6 +1131,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
             }
             clearFailedPasswordAttempts();
             await syncVaultFromVerifiedPassword(pass);
+            const proofDigest = await deriveAdminProofDigest(pass);
+            const opRes = await ensureAdminFirebaseSession(pass, proofDigest);
+            setFirebaseOperatorStatus({
+              uid: opRes.uid,
+              claimed: opRes.operatorClaimed,
+              providerDisabled: opRes.providerDisabled,
+            });
             setAdminSessionToken(data.token);
             setAdminPasswordInput('');
             await loadServerCapabilities(data.token);
@@ -1107,6 +1158,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
 
   const handleAdminLogout = async () => {
     const token = adminSessionToken;
+    clearAdminOperatorLocalMarker();
+    setFirebaseOperatorStatus({ uid: null, claimed: false, providerDisabled: false });
     setAdminSessionToken(null);
     setAdminPasswordInput('');
     if (token && token !== 'CLOUD_PASSCODE_VERIFIED') {
@@ -1167,6 +1220,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
             newProofDigest,
             nonce
           );
+          await syncAdminFirebaseAuthPassword(newPass, newProofDigest);
           setCloudVaultHash(newPasscodeHash);
           setPasswordModalMsg('एडमिन सुरक्षा पासवर्ड सफलतापूर्वक अपडेट हो गया!');
           setCurrentPassInput('');
@@ -1202,6 +1256,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         return;
       }
 
+      await syncAdminFirebaseAuthPassword(newPass, newProofDigest);
       setCloudVaultHash(newPasscodeHash);
       setPasswordModalMsg('एडमिन सुरक्षा पासवर्ड सफलतापूर्वक अपडेट हो गया!');
       setCurrentPassInput('');
@@ -1247,11 +1302,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         new Date().toLocaleTimeString('hi-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
 
-      setMembers(
+      const mergedFinalMembers =
         latestCloudMembers.length > 0
           ? StorageService.mergeMembersWithCloud(latestCloudMembers, true)
-          : StorageService.getMembers()
-      );
+          : StorageService.getMembers();
+      setMembers(mergedFinalMembers);
       setWithdrawals(
         cloudWds.length > 0
           ? StorageService.mergeWithdrawalsWithCloud(cloudWds, true)
@@ -1279,10 +1334,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
       );
 
       if (manualForce) {
+        const privateSynced = await FirestoreService.syncPrivateProfilesForMembers(mergedFinalMembers);
         setActionSuccess(
           `✓ क्लाउड (Firestore) लाइव सिंक पूर्ण: ${latestCloudMembers.length} सदस्य लाइव मिले${
             backfill.pushed > 0 ? ` व ${backfill.pushed} लंबित सदस्य क्लाउड पर भेजे गए` : ''
-          }!`
+          }${privateSynced > 0 ? ` (${privateSynced} प्राइवेट वॉल्ट सिंक)` : ''}!`
         );
         setTimeout(() => setActionSuccess(''), 4000);
       }
@@ -1301,9 +1357,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
   };
 
   const handleToggleActive = (member: Member) => {
-    StorageService.updateMember(member.accId, { isActive: !member.isActive });
+    const currentlyActive = member.isActive !== false;
+    StorageService.updateMember(member.accId, { isActive: !currentlyActive });
     refreshData();
-    setActionSuccess(`सदस्य ${member.accId} की सक्रियता स्थिति अपडेट की गई।`);
+    setActionSuccess(
+      `सदस्य ${member.accId} को ${currentlyActive ? 'निष्क्रिय/ब्लॉक' : 'सक्रिय'} कर दिया गया है।`
+    );
     setTimeout(() => setActionSuccess(''), 2500);
   };
 
@@ -2071,8 +2130,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
     setSiteConfig(updated);
   };
 
-  // Filtered members (Sorted newest registration first so newly registered users appear at the very top)
-  const filteredMembers = members
+  // Separate Paid Business Members (SWIS/TWIS/COMBO) from Free Gaming Registrations (plan === 'GAMING')
+  const paidBusinessMembers = members.filter((m) => m && m.plan !== 'GAMING');
+  const gamingMembersList = members
+    .filter((m) => m && m.plan === 'GAMING')
+    .sort((a, b) => {
+      const tA = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const tB = b.createdAt ? Date.parse(b.createdAt) : 0;
+      return (isNaN(tB) ? 0 : tB) - (isNaN(tA) ? 0 : tA);
+    });
+
+  const filteredGamingMembers = gamingMembersList.filter((m) => {
+    const q = gamingSearchQuery.toLowerCase().trim();
+    const matchesSearch =
+      !q ||
+      (m.fullName || '').toLowerCase().includes(q) ||
+      (m.accId || '').toLowerCase().includes(q) ||
+      (m.username || '').toLowerCase().includes(q) ||
+      (m.usernameLower || '').toLowerCase().includes(q) ||
+      String(m.mobile || '').includes(q) ||
+      String(m.whatsapp || '').includes(q) ||
+      (m.sponsorName || '').toLowerCase().includes(q) ||
+      (m.sponsorId || '').toLowerCase().includes(q) ||
+      (m.city || '').toLowerCase().includes(q) ||
+      (m.ownerUid || '').toLowerCase().includes(q);
+
+    const isActiveUser = m.isActive !== false;
+    const hasSponsor = Boolean(m.sponsorId && m.sponsorId !== 'DIRECT' && m.sponsorId !== 'ADMIN');
+    let matchesFilter = true;
+    if (gamingStatusFilter === 'ACTIVE') matchesFilter = isActiveUser;
+    else if (gamingStatusFilter === 'BLOCKED') matchesFilter = !isActiveUser;
+    else if (gamingStatusFilter === 'WITH_SPONSOR') matchesFilter = hasSponsor;
+
+    return matchesSearch && matchesFilter;
+  });
+
+  // Filtered Paid Business Members (Sorted newest registration first so newly registered users appear at the very top)
+  const filteredPaidMembers = paidBusinessMembers
     .filter((m) => {
       if (!m) return false;
       const q = searchQuery.toLowerCase().trim();
@@ -2080,6 +2174,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         !q ||
         (m.fullName || '').toLowerCase().includes(q) ||
         (m.accId || '').toLowerCase().includes(q) ||
+        (m.username || '').toLowerCase().includes(q) ||
         String(m.mobile || '').includes(q) ||
         String(m.utrNumber || '').toLowerCase().includes(q) ||
         (m.sponsorName || '').toLowerCase().includes(q) ||
@@ -2110,10 +2205,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
       return (isNaN(tB) ? 0 : tB) - (isNaN(tA) ? 0 : tA);
     });
 
-  // System stats
-  const pendingMembers = members.filter((m) => m && m.status === 'pending');
-  const verifiedMembers = members.filter((m) => m && m.status === 'verified');
-  const rejectedMembers = members.filter((m) => m && m.status === 'rejected');
+  // Filtered all-members list (used by Form Responses tab where admin may inspect any plan)
+  const filteredMembers = members
+    .filter((m) => {
+      if (!m) return false;
+      const q = searchQuery.toLowerCase().trim();
+      const matchesSearch =
+        !q ||
+        (m.fullName || '').toLowerCase().includes(q) ||
+        (m.accId || '').toLowerCase().includes(q) ||
+        (m.username || '').toLowerCase().includes(q) ||
+        String(m.mobile || '').includes(q) ||
+        String(m.utrNumber || '').toLowerCase().includes(q) ||
+        (m.sponsorName || '').toLowerCase().includes(q) ||
+        (m.sponsorId || '').toLowerCase().includes(q) ||
+        (m.email || '').toLowerCase().includes(q) ||
+        (m.city || '').toLowerCase().includes(q);
+
+      const matchesPlan = filterPlan === 'ALL' || m.plan === filterPlan;
+      const matchesStatus = filterStatus === 'ALL' || m.status === filterStatus;
+
+      let matchesSponsor = true;
+      const hasSponsor = Boolean(m.sponsorId && m.sponsorId !== 'DIRECT' && m.sponsorId !== 'ADMIN');
+      if (filterSponsor === 'WITH_SPONSOR') {
+        matchesSponsor = hasSponsor;
+      } else if (filterSponsor === 'COMMISSION_PENDING') {
+        matchesSponsor = hasSponsor && m.sponsorCommissionStatus !== 'paid';
+      } else if (filterSponsor === 'COMMISSION_PAID') {
+        matchesSponsor = hasSponsor && m.sponsorCommissionStatus === 'paid';
+      } else if (filterSponsor === 'DIRECT') {
+        matchesSponsor = !hasSponsor;
+      }
+
+      return matchesSearch && matchesPlan && matchesStatus && matchesSponsor;
+    })
+    .sort((a, b) => {
+      const tA = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const tB = b.createdAt ? Date.parse(b.createdAt) : 0;
+      return (isNaN(tB) ? 0 : tB) - (isNaN(tA) ? 0 : tA);
+    });
+
+  // System stats (strictly scoped to Paid Business Members so ₹0 Gaming users never skew ₹249 revenue)
+  const pendingMembers = paidBusinessMembers.filter((m) => m.status === 'pending');
+  const verifiedMembers = paidBusinessMembers.filter((m) => m.status === 'verified');
+  const rejectedMembers = paidBusinessMembers.filter((m) => m.status === 'rejected');
   const totalRevenue = verifiedMembers.length * 249;
 
   // IF ADMIN IS LOCKED: SHOW PASSWORD-ONLY AUTH / FIRST-RUN SETUP SCREEN
@@ -2426,6 +2561,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         </div>
       )}
 
+      {(firebaseOperatorStatus.providerDisabled ||
+        getFirebaseAuthDiagnostics().emailProviderDisabled ||
+        getFirebaseAuthDiagnostics().anonProviderDisabled) && (
+        <div className="p-3 sm:p-3.5 bg-amber-50 border border-amber-300 text-amber-950 text-xs rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs animate-fadeIn">
+          <div className="flex items-start sm:items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              <strong>Firebase Auth सेटअप बाकी:</strong> Verified Admin UID सुरक्षा नियमों को पूरी तरह सक्रिय करने के लिए Firebase Console में <strong>Email/Password</strong> व <strong>Anonymous</strong> को Enable करें (Google Sign-In बंद ही रखें)।
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => openExternalUrl(FIREBASE_PROVIDERS_CONSOLE_URL)}
+            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] shadow-xs transition cursor-pointer shrink-0 self-start sm:self-center inline-flex items-center gap-1"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Firebase Console खोलें</span>
+          </button>
+        </div>
+      )}
+
       {actionSuccess && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-sm flex items-center gap-2 animate-fadeIn shadow-xs">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -2444,7 +2600,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
           }`}
         >
           <Users className="w-4 h-4 text-[#2874f0] shrink-0" />
-          <span className="truncate">सदस्य व UTR ({members.length})</span>
+          <span className="truncate">सदस्य व UTR ({paidBusinessMembers.length})</span>
+        </button>
+
+        <button
+          onClick={() => handleSelectAdminTab('gaming_users')}
+          className={`flex-1 min-w-[130px] sm:min-w-[160px] max-w-full flex items-center justify-center text-center gap-1.5 p-2 sm:p-2.5 text-xs font-bold rounded-lg transition cursor-pointer ${
+            adminTab === 'gaming_users'
+              ? 'bg-violet-50 text-violet-900 border border-violet-300 shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50 border border-transparent'
+          }`}
+        >
+          <Gamepad2 className="w-4 h-4 text-violet-600 shrink-0" />
+          <span className="truncate">🎮 गेमिंग यूज़र्स ({gamingMembersList.length})</span>
         </button>
 
         <button
@@ -2538,9 +2706,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         {adminTab === 'members' && (
         <div className="space-y-6 animate-fadeIn">
           {/* 4 Stats Cards */}
-      {/* 4 Interactive Stats Action Buttons (Click opens filtered popup list sorted by newest joining date) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* Card 1: Total Registered Members */}
+      {/* 5 Interactive Stats Action Buttons (Paid Members + Dedicated Gaming Users Link) */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {/* Card 1: Total Paid Business Members */}
         <div
           role="button"
           tabIndex={0}
@@ -2555,19 +2723,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
             }
           }}
           className="group text-left bg-gradient-to-b from-white via-slate-50 to-slate-100 border border-slate-300 hover:border-[#2874f0] hover:shadow-lg rounded-xl p-3.5 shadow-xs transition-all duration-200 cursor-pointer active:translate-y-0.5 relative overflow-hidden select-none"
-          title="क्लिक करें: सभी पंजीकृत सदस्यों की नवीनतम सूची देखें"
+          title="क्लिक करें: सभी पेड बिज़नेस सदस्यों की नवीनतम सूची देखें"
         >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] text-slate-600 block font-bold">कुल पंजीकृत सदस्य</span>
+            <span className="text-[11px] text-slate-600 block font-bold">कुल पेड सदस्य (₹249)</span>
             <span className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full font-bold group-hover:bg-[#2874f0] group-hover:text-white transition">
               लिस्ट खोलें ↗
             </span>
           </div>
           <span className="font-mono-acc font-black text-2xl sm:text-3xl text-slate-900 block leading-tight">
-            {members.length}
+            {paidBusinessMembers.length}
           </span>
           <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1">
-            <span>{members.filter((m) => m.plan === 'SWIS').length} SWIS • {members.filter((m) => m.plan === 'TWIS').length} TWIS • {members.filter((m) => m.plan === 'GAMING').length} GAMING</span>
+            <span>{paidBusinessMembers.filter((m) => m.plan === 'SWIS').length} SWIS • {paidBusinessMembers.filter((m) => m.plan === 'TWIS').length} TWIS</span>
             <span className="text-[#2874f0] font-bold underline">सूची देखें</span>
           </div>
         </div>
@@ -2675,6 +2843,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
             <span className="text-rose-800 font-bold underline">सूची देखें</span>
           </div>
         </div>
+
+        {/* Card 5: Dedicated Free Gaming Users (Opens Gaming Users Tab) */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => handleSelectAdminTab('gaming_users')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              handleSelectAdminTab('gaming_users');
+            }
+          }}
+          className="col-span-2 lg:col-span-1 group text-left bg-gradient-to-b from-violet-50 via-purple-50 to-indigo-100/50 border border-violet-300 hover:border-violet-600 hover:shadow-lg rounded-xl p-3.5 shadow-xs transition-all duration-200 cursor-pointer active:translate-y-0.5 relative overflow-hidden select-none"
+          title="क्लिक करें: गेमिंग यूज़र्स की अलग सूची खोलें"
+        >
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] text-violet-950 font-black flex items-center gap-1">
+              <Gamepad2 className="w-3.5 h-3.5 text-violet-600" />
+              <span>गेमिंग यूज़र्स (₹0 Free)</span>
+            </span>
+            <span className="text-[10px] text-violet-900 bg-violet-100 border border-violet-300 px-2 py-0.5 rounded-full font-bold group-hover:bg-violet-600 group-hover:text-white transition">
+              अलग लिस्ट ↗
+            </span>
+          </div>
+          <span className="font-mono-acc font-black text-2xl sm:text-3xl text-violet-700 block leading-tight">
+            {gamingMembersList.length}
+          </span>
+          <div className="flex items-center justify-between text-[10px] text-violet-800 mt-1 font-medium">
+            <span>{gamingMembersList.filter((m) => m.isActive !== false).length} सक्रिय खिलाड़ी</span>
+            <span className="text-violet-900 font-bold underline">गेमिंग लिस्ट देखें</span>
+          </div>
+        </div>
       </div>
 
       {/* Pending Withdrawals Section if any */}
@@ -2736,8 +2935,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => handleSelectAdminTab('gaming_users')}
+              className="px-2.5 py-1 bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-300 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+              title="फ्री गेमिंग रजिस्ट्रेशन की अलग लिस्ट देखें"
+            >
+              <Gamepad2 className="w-3.5 h-3.5 text-violet-600" />
+              <span>गेमिंग यूज़र्स अलग ({gamingMembersList.length})</span>
+            </button>
             <span className="text-xs text-slate-600 hidden sm:inline">
-              कुल: <strong>{filteredMembers.length}</strong> सदस्य
+              कुल: <strong>{filteredPaidMembers.length}</strong> पेड सदस्य
             </span>
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-gray-200 overflow-x-auto no-scrollbar">
               <button
@@ -2795,7 +3003,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                   : 'bg-white text-slate-700 border border-gray-300 hover:bg-slate-100'
               }`}
             >
-              सभी ({members.length})
+              सभी पेड ({paidBusinessMembers.length})
             </button>
             <button
               type="button"
@@ -2931,7 +3139,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
         {/* ========================================================================= */}
         {memberViewMode !== 'table' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-            {filteredMembers.map((m) => {
+            {filteredPaidMembers.map((m) => {
               const sponsor = members.find(
                 (s) => (s.accId || '').toUpperCase() === (m.sponsorId || '').toUpperCase() || s.mobile === m.sponsorId
               );
@@ -3409,7 +3617,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 font-sans bg-white">
-                {filteredMembers.map((m) => (
+                {filteredPaidMembers.map((m) => (
                   <React.Fragment key={m.id || m.accId}>
                     <tr id={`member-row-${m.accId}`} className="hover:bg-blue-50/40 transition">
                     <td className="py-2.5 px-3">
@@ -3875,6 +4083,404 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                   )}
                   </React.Fragment>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  )}
+
+  {/* ========================================================================= */}
+  {/* TAB: DEDICATED GAMING USERS LIST (₹0 FREE GAMING & VOICE ROOM REGISTRATIONS) */}
+  {/* ========================================================================= */}
+  {adminTab === 'gaming_users' && (
+    <div className="space-y-6 animate-fadeIn">
+      {/* 4 Dedicated Gaming Overview Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-gradient-to-b from-violet-50 to-purple-100/40 border border-violet-300 rounded-xl p-3.5 shadow-xs">
+          <span className="text-[11px] text-violet-950 font-bold block">कुल गेमिंग यूज़र्स (₹0 Free)</span>
+          <span className="font-mono-acc font-black text-2xl sm:text-3xl text-violet-700 block leading-tight mt-0.5">
+            {gamingMembersList.length}
+          </span>
+          <span className="text-[10px] text-violet-700 block mt-1">GMACC फ्री गेम व वॉइस रूम पास</span>
+        </div>
+
+        <div className="bg-gradient-to-b from-emerald-50 to-green-100/40 border border-emerald-300 rounded-xl p-3.5 shadow-xs">
+          <span className="text-[11px] text-emerald-950 font-bold block">सक्रिय खिलाड़ी (Active)</span>
+          <span className="font-mono-acc font-black text-2xl sm:text-3xl text-emerald-600 block leading-tight mt-0.5">
+            {gamingMembersList.filter((m) => m.isActive !== false).length}
+          </span>
+          <span className="text-[10px] text-emerald-700 block mt-1">गेम्स व वॉइस रूम में प्रवेश सक्रिय</span>
+        </div>
+
+        <div className="bg-gradient-to-b from-rose-50 to-red-100/40 border border-rose-300 rounded-xl p-3.5 shadow-xs">
+          <span className="text-[11px] text-rose-950 font-bold block">निष्क्रिय / ब्लॉक (Blocked)</span>
+          <span className="font-mono-acc font-black text-2xl sm:text-3xl text-red-600 block leading-tight mt-0.5">
+            {gamingMembersList.filter((m) => m.isActive === false).length}
+          </span>
+          <span className="text-[10px] text-rose-700 block mt-1">एडमिन द्वारा प्रतिबंधित खिलाड़ी</span>
+        </div>
+
+        <div className="bg-gradient-to-b from-blue-50 to-indigo-100/40 border border-blue-300 rounded-xl p-3.5 shadow-xs">
+          <span className="text-[11px] text-blue-950 font-bold block">स्पॉन्सर से जुड़े गेमर्स</span>
+          <span className="font-mono-acc font-black text-2xl sm:text-3xl text-[#2874f0] block leading-tight mt-0.5">
+            {gamingMembersList.filter((m) => Boolean(m.sponsorId && m.sponsorId !== 'DIRECT' && m.sponsorId !== 'ADMIN')).length}
+          </span>
+          <span className="text-[10px] text-blue-700 block mt-1">रेफरल लिंक से जुड़े फ्री यूज़र्स</span>
+        </div>
+      </div>
+
+      {/* Main Gaming Users Container */}
+      <div className="bg-white border border-violet-200 rounded-xl p-4 sm:p-5 space-y-4 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Gamepad2 className="w-5 h-5 text-violet-600" />
+              <span>गेमिंग यूज़र्स रजिस्ट्रेशन लिस्ट (₹0 Free Pass — अलग सूची)</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              केवल गेम्स, लाइव लूडो/चेस, साँप-सीढ़ी व वॉइस रूम के लिए रजिस्टर करने वाले खिलाड़ियों की अलग सूची (₹249 पेड बिज़नेस सदस्यों से पूर्णतः पृथक)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-600">
+              दिखा रहा है: <strong className="text-violet-700">{filteredGamingMembers.length}</strong> / {gamingMembersList.length}
+            </span>
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-gray-200">
+              <button
+                type="button"
+                onClick={() => setGamingViewMode('cards')}
+                className={`flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-md transition cursor-pointer ${
+                  gamingViewMode === 'cards'
+                    ? 'bg-white text-violet-700 shadow-xs border border-violet-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>कार्ड</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGamingViewMode('table')}
+                className={`flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-md transition cursor-pointer ${
+                  gamingViewMode === 'table'
+                    ? 'bg-white text-violet-700 shadow-xs border border-violet-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Table className="w-3.5 h-3.5" />
+                <span>टेबल</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => refreshData(true)}
+              disabled={isCloudSyncing}
+              className="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-md text-xs font-bold flex items-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
+              <span>{isCloudSyncing ? 'सिंक...' : 'क्लाउड सिंक'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Search & Filter Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="relative sm:col-span-2">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              value={gamingSearchQuery}
+              onChange={(e) => setGamingSearchQuery(e.target.value)}
+              placeholder="खिलाड़ी का नाम, @यूज़रनेम, GMACC ID, मोबाइल या स्पॉन्सर खोजें..."
+              className="w-full bg-white border border-gray-300 rounded-sm pl-9 pr-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-violet-600 focus:ring-1 focus:ring-violet-600"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-600 shrink-0 font-medium">फ़िल्टर:</span>
+            <select
+              value={gamingStatusFilter}
+              onChange={(e) => setGamingStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'BLOCKED' | 'WITH_SPONSOR')}
+              className="w-full bg-white border border-gray-300 rounded-sm px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-violet-600"
+            >
+              <option value="ALL">सभी गेमिंग यूज़र्स ({gamingMembersList.length})</option>
+              <option value="ACTIVE">✓ केवल सक्रिय ({gamingMembersList.filter((m) => m.isActive !== false).length})</option>
+              <option value="BLOCKED">✕ केवल ब्लॉक ({gamingMembersList.filter((m) => m.isActive === false).length})</option>
+              <option value="WITH_SPONSOR">🤝 स्पॉन्सर से जुड़े ({gamingMembersList.filter((m) => Boolean(m.sponsorId && m.sponsorId !== 'DIRECT' && m.sponsorId !== 'ADMIN')).length})</option>
+            </select>
+          </div>
+        </div>
+
+        {filteredGamingMembers.length === 0 ? (
+          <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-violet-200 space-y-2">
+            <Gamepad2 className="w-10 h-10 text-violet-300 mx-auto" />
+            <p className="text-sm font-bold text-slate-700">
+              {gamingMembersList.length === 0
+                ? 'अभी तक कोई फ्री गेमिंग यूज़र रजिस्टर नहीं हुआ है।'
+                : 'खोज फ़िल्टर से कोई गेमिंग यूज़र नहीं मिला।'}
+            </p>
+            {gamingSearchQuery || gamingStatusFilter !== 'ALL' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setGamingSearchQuery('');
+                  setGamingStatusFilter('ALL');
+                }}
+                className="px-3 py-1.5 bg-violet-100 hover:bg-violet-200 text-violet-900 rounded-md text-xs font-bold cursor-pointer"
+              >
+                फ़िल्टर रीसेट करें
+              </button>
+            ) : null}
+          </div>
+        ) : gamingViewMode === 'cards' ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {filteredGamingMembers.map((m) => {
+              const isUserActive = m.isActive !== false;
+              const joinedLabel = (() => {
+                if (!m.createdAt) return m.paymentDate || 'N/A';
+                try {
+                  const d = new Date(m.createdAt);
+                  return isNaN(d.getTime())
+                    ? m.createdAt
+                    : d.toLocaleString('hi-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: true,
+                      });
+                } catch {
+                  return m.createdAt;
+                }
+              })();
+
+              return (
+                <div
+                  key={m.id || m.accId}
+                  className={`bg-white border rounded-xl p-4 space-y-3 shadow-xs hover:shadow-md transition flex flex-col justify-between ${
+                    isUserActive ? 'border-violet-200 hover:border-violet-400' : 'border-rose-300 bg-rose-50/30'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {m.avatarUrl ? (
+                          <img
+                            src={m.avatarUrl}
+                            alt={m.fullName}
+                            className="w-10 h-10 rounded-full object-cover border-2 border-violet-500 shadow-xs shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-violet-100 text-violet-700 font-black text-xs flex items-center justify-center shrink-0 border border-violet-300">
+                            {(m.fullName || 'GM').substring(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h4 className="font-bold text-slate-900 text-sm truncate">{m.fullName}</h4>
+                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            <span className="font-mono-acc text-[11px] font-bold text-violet-800 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded">
+                              {m.accId}
+                            </span>
+                            {m.username && (
+                              <span className="text-[11px] font-semibold text-indigo-700">
+                                @{m.username}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-violet-600 text-white">
+                          🎮 ₹0 FREE
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                            isUserActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-100 text-rose-800 border-rose-300'
+                          }`}
+                        >
+                          {isUserActive ? '✓ सक्रिय' : '✕ ब्लॉक'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50 border border-gray-200 rounded-lg p-2.5 text-[11px] space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">मोबाइल / WhatsApp:</span>
+                        <span className="font-mono-acc font-bold text-slate-900">{m.mobile || 'N/A'}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">रजिस्ट्रेशन समय:</span>
+                        <span className="text-slate-800 font-medium text-right">{joinedLabel}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">स्पॉन्सर:</span>
+                        <span className="text-slate-800 font-medium truncate max-w-[170px]">
+                          {m.sponsorId && m.sponsorId !== 'DIRECT'
+                            ? `${m.sponsorName || ''} (${m.sponsorId})`
+                            : 'डायरेक्ट गेमिंग'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">क्लाउड UID सुरक्षा:</span>
+                        <span
+                          className={`font-mono-acc text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                            m.ownerUid
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                          title={m.ownerUid || 'अभी Auth UID लिंक नहीं'}
+                        >
+                          {m.ownerUid ? `🔐 ${m.ownerUid.slice(0, 10)}…` : 'लोकल कैश / पेंडिंग'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Admin Actions */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMemberFor360(m);
+                        setMember360ActiveTab('profile_info');
+                      }}
+                      className="flex-1 min-w-[95px] px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-purple-600" />
+                      <span>360° प्रोफाइल</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMemberSecurityModal(m);
+                        setMemberNewPasswordInput('');
+                        setMemberSecurityMsg('');
+                      }}
+                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#2874f0] border border-blue-200 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                      title="यूज़र का पासवर्ड रीसेट करें"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>पासवर्ड</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleActive(m)}
+                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-bold border cursor-pointer transition ${
+                        isUserActive
+                          ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                      }`}
+                    >
+                      {isUserActive ? 'ब्लॉक करें' : 'सक्रिय करें'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-gray-200 rounded-lg">
+            <table className="w-full text-left text-xs text-slate-700">
+              <thead className="bg-violet-50 text-violet-950 uppercase font-bold text-[11px] border-b border-violet-200">
+                <tr>
+                  <th className="py-3 px-3">खिलाड़ी / यूज़रनेम</th>
+                  <th className="py-3 px-3">GMACC ID</th>
+                  <th className="py-3 px-3">मोबाइल</th>
+                  <th className="py-3 px-3">स्पॉन्सर</th>
+                  <th className="py-3 px-3">UID व तिथि</th>
+                  <th className="py-3 px-3">स्थिति</th>
+                  <th className="py-3 px-3 text-right">कार्रवाई</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 bg-white">
+                {filteredGamingMembers.map((m) => {
+                  const isUserActive = m.isActive !== false;
+                  return (
+                    <tr key={m.id || m.accId} className="hover:bg-violet-50/40 transition">
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-slate-900">{m.fullName}</div>
+                        <div className="text-[11px] text-indigo-700 font-medium">
+                          {m.username ? `@${m.username}` : '—'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="font-mono-acc font-bold text-violet-800 bg-violet-50 px-2 py-0.5 rounded border border-violet-200">
+                          {m.accId}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono-acc">{m.mobile || 'N/A'}</td>
+                      <td className="py-2.5 px-3 text-[11px]">
+                        {m.sponsorId && m.sponsorId !== 'DIRECT'
+                          ? `${m.sponsorName || ''} (${m.sponsorId})`
+                          : 'डायरेक्ट'}
+                      </td>
+                      <td className="py-2.5 px-3 text-[11px]">
+                        <div className="text-slate-700">
+                          {m.createdAt ? new Date(m.createdAt).toLocaleDateString('hi-IN') : m.paymentDate || 'N/A'}
+                        </div>
+                        <div className="font-mono-acc text-[10px] text-emerald-700">
+                          {m.ownerUid ? `🔐 ${m.ownerUid.slice(0, 8)}…` : 'Pending UID'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                            isUserActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-100 text-rose-800 border-rose-300'
+                          }`}
+                        >
+                          {isUserActive ? 'सक्रिय' : 'ब्लॉक'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedMemberFor360(m);
+                              setMember360ActiveTab('profile_info');
+                            }}
+                            className="px-2 py-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded text-[11px] font-bold cursor-pointer"
+                          >
+                            360°
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMemberSecurityModal(m);
+                              setMemberNewPasswordInput('');
+                              setMemberSecurityMsg('');
+                            }}
+                            className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-[#2874f0] border border-blue-200 rounded text-[11px] font-bold cursor-pointer"
+                          >
+                            पासवर्ड
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleActive(m)}
+                            className={`px-2 py-1 rounded text-[11px] font-bold border cursor-pointer ${
+                              isUserActive
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                                : 'bg-emerald-600 text-white border-emerald-600'
+                            }`}
+                          >
+                            {isUserActive ? 'ब्लॉक' : 'सक्रिय'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -7032,10 +7638,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
       {/* ========================================================================= */}
       {statsPopupFilter !== null && typeof document !== 'undefined' && createPortal(
         (() => {
-          // 1. Filter by status (or ALL)
+          // 1. Filter Paid Business Members by status (or ALL)
           const baseList = statsPopupFilter === 'ALL'
-            ? members
-            : members.filter((m) => m.status === statsPopupFilter);
+            ? paidBusinessMembers
+            : paidBusinessMembers.filter((m) => m.status === statsPopupFilter);
 
           // 2. Search query within popup
           const searchLower = statsPopupSearch.trim().toLowerCase();
@@ -7177,7 +7783,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                             : 'bg-white/10 text-slate-200 hover:bg-white/20'
                         }`}
                       >
-                        सभी ({members.length})
+                        सभी पेड ({paidBusinessMembers.length})
                       </button>
                       <button
                         type="button"
@@ -7213,7 +7819,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onRefresh, onNavigate })
                             : 'bg-white/10 text-slate-200 hover:bg-white/20'
                         }`}
                       >
-                        अस्वीकृत ({members.filter((m) => m.status === 'rejected').length})
+                        अस्वीकृत ({rejectedMembers.length})
                       </button>
                     </div>
 

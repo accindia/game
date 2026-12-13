@@ -236,10 +236,25 @@ export interface Member {
   bio?: string; // Custom user bio/status
   coverPhotoUrl?: string; // Profile header cover
   chatMuted?: boolean; // Whether chat is muted
-  googleVerifiedEmail?: string; // Optional Google 2FA verification email
-  googleVerifiedAt?: string; // Timestamp of Google verification
+  ownerUid?: string; // Firebase Auth UID linked to this member (non-Google Email/Pass or Anonymous)
   uiPreferences?: UserUiPreferences; // Cross-device synced screen backgrounds, theme, active room
   academyCompletedLessons?: number[]; // Cross-device synced academy progress
+}
+
+export interface MemberPrivateProfile {
+  accId: string;
+  ownerUid?: string;
+  mobile: string;
+  whatsapp?: string;
+  email: string;
+  utrNumber?: string;
+  paymentScreenshotUrl?: string;
+  payoutDetails?: PaymentAccountDetails;
+  walletBalance: number;
+  totalEarnings: number;
+  swisEarnings: number;
+  twisEarnings: number;
+  updatedAt: string;
 }
 
 export type ServiceType = 

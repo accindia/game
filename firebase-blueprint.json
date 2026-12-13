@@ -30,11 +30,33 @@
         "username": { "type": "string", "maxLength": 64 },
         "usernameLower": { "type": "string", "maxLength": 64 },
         "mustUpdatePassword": { "type": "boolean" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
         "privacySettings": { "type": "object" },
         "uiPreferences": { "type": "object" },
         "academyCompletedLessons": { "type": "array" }
       },
       "required": ["accId", "fullName", "mobile", "plan", "status"]
+    },
+    "MemberPrivateProfile": {
+      "title": "MemberPrivateProfile",
+      "description": "Owner-UID and verified-admin isolated PII, payout details, and wallet sub-collection profile",
+      "type": "object",
+      "properties": {
+        "accId": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "mobile": { "type": "string", "maxLength": 24 },
+        "whatsapp": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 200 },
+        "utrNumber": { "type": "string", "maxLength": 64 },
+        "paymentScreenshotUrl": { "type": "string", "maxLength": 850000 },
+        "payoutDetails": { "type": "object" },
+        "walletBalance": { "type": "number" },
+        "totalEarnings": { "type": "number" },
+        "swisEarnings": { "type": "number" },
+        "twisEarnings": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["accId", "walletBalance", "totalEarnings", "updatedAt"]
     },
     "RechargeTransaction": {
       "title": "RechargeTransaction",
@@ -389,12 +411,27 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "proofDigest", "updatedNonce", "updatedAt"]
+    },
+    "AdminOperator": {
+      "title": "AdminOperator",
+      "description": "Verified Firebase Auth UID session bound cryptographically to admin_vault_proof",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "proofDigest": { "type": "string", "maxLength": 64 },
+        "grantedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "proofDigest", "grantedAt"]
     }
   },
   "firestore": {
     "/members/{memberId}": {
       "schema": "Member",
       "description": "Member registration, profiles, wallet balances, and account status"
+    },
+    "/members/{memberId}/private/{docId}": {
+      "schema": "MemberPrivateProfile",
+      "description": "Private PII, payout accounts, and wallet sub-collection locked to ownerUid and verified admin UID"
     },
     "/transactions/{transactionId}": {
       "schema": "RechargeTransaction",
@@ -471,6 +508,10 @@
     "/admin_vault_proof/{docId}": {
       "schema": "AdminVaultProof",
       "description": "Non-readable commitment proof protecting admin passcode rotation"
+    },
+    "/admin_operators/{uid}": {
+      "schema": "AdminOperator",
+      "description": "Cryptographically verified Admin UID operators authorized for settings and payout approvals"
     }
   }
 }

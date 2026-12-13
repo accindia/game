@@ -329,53 +329,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
     !currentUser && referralSponsor ? getPrivacySafeDisplay(referralSponsor, true) : null;
 
   return (
-    <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-start px-1 sm:px-3 py-1.5 sm:py-2 overflow-y-auto overscroll-contain">
-      <div className="w-full max-w-4xl flex flex-col items-center gap-1.5 sm:gap-2 pb-3">
-        {/* TOP BRAND HERO HEADER (Premium 3D Medallion Logo & Sculpted Platform Name) */}
-        <div className="flex items-center justify-center gap-2.5 sm:gap-3.5 text-center select-none pt-0.5">
-          <AccLogo
-            spin3d
-            size="custom"
-            className="w-10 h-10 sm:w-13 sm:h-13 shrink-0"
-          />
-          <div className="text-left min-w-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <h1 className="acc-brand-3d-title text-[18px] xs:text-2xl sm:text-3xl font-black font-display tracking-tight leading-[1.2] sm:whitespace-nowrap">
-                ACC GAMING INDIA
-              </h1>
-              <span className="bg-gradient-to-r from-orange-500 via-white to-emerald-500 text-slate-950 font-black text-[9px] sm:text-[10px] px-2 py-0.5 rounded-full border border-white shadow-sm flex items-center gap-1 shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping" />
-                🇮🇳 LIVE
-              </span>
-            </div>
-            <p className="inline-flex items-center gap-1.5 bg-white/75 backdrop-blur-md border border-white/90 px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-extrabold text-indigo-950 mt-0.5 leading-tight shadow-xs">
-              <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
-              <span>Explore various fun games &amp; live voice rooms</span>
-            </p>
-          </div>
-        </div>
-
+    <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain px-1 sm:px-3 py-1.5 sm:py-3">
+      <div className="w-full max-w-5xl mx-auto flex flex-col gap-3 sm:gap-4 pb-4">
         {/* MASKED SPONSOR INVITE BAR (Shown only when visitor arrives via ?sponsor= link) */}
         {safeSponsor && (
-          <div className="w-full bg-white/95 backdrop-blur-md border-2 border-amber-300 rounded-2xl px-3 py-1.5 shadow-md flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 border border-amber-300">
-                <Lock className="w-3.5 h-3.5" />
+          <div className="w-full bg-white/95 backdrop-blur-md border border-amber-300 rounded-2xl px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 border border-amber-200">
+                <Lock className="w-4 h-4" />
               </div>
-              <div className="min-w-0 text-[11px] leading-tight">
-                <span className="font-black text-slate-900 truncate block">
+              <div className="min-w-0 text-xs leading-snug">
+                <span className="font-bold text-slate-900 truncate block">
                   आमंत्रित (Sponsor): {safeSponsor.displayName} · {safeSponsor.displayUsername}
                 </span>
-                <span className="font-mono text-[10px] font-bold text-violet-700">
+                <span className="font-mono text-[11px] font-semibold text-violet-700">
                   User ID: {safeSponsor.displayAccId} · गोपनीय जानकारी सुरक्षित
                 </span>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => onRequireGamingAuth?.('🎮 स्पॉन्सर लिंक जॉइन')}
-                className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-[10.5px] font-black cursor-pointer shadow-xs"
+                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white text-xs font-bold cursor-pointer shadow-xs whitespace-nowrap"
               >
                 फ्री गेमिंग जॉइन ↗
               </button>
@@ -383,7 +359,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectSponsor(null)}
-                  className="px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
                   हटाएं
                 </button>
@@ -392,304 +368,287 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         )}
 
-        {/* MAIN WHITE ROUNDED SHOWCASE SHELL (All Options Visible & Accessible) */}
-        <div className="acc-showcase-3d-shell w-full bg-white/95 backdrop-blur-xl rounded-[22px] sm:rounded-[26px] border-[3px] border-white p-2 sm:p-3 space-y-2 text-slate-900">
-          {/* 1. TOP USER BAR + RANKING / TASKS / ONLINE FRIEND / THEME / DASHBOARD */}
-          <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-slate-100 flex-wrap">
-            {/* Left: Avatar + Coins + Status Pill + Theme */}
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!currentUser) {
-                    onRequireGamingAuth?.('🎮 गेमिंग प्रोफाइल व कॉइन्स');
-                  } else {
-                    onNavigate('dashboard');
-                  }
-                }}
-                className="flex items-center gap-1.5 sm:gap-2 cursor-pointer group min-w-0 text-left"
-                title={currentUser ? 'मेरा गेमिंग डैशबोर्ड खोलें' : 'फ्री गेमिंग अकाउंट बनाएं / लॉगिन करें'}
-              >
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full p-0.5 bg-gradient-to-tr from-[#16083b] via-[#2e1065] to-[#172554] shadow shrink-0 flex items-center justify-center border border-amber-300/60">
-                  {currentUser?.avatarUrl ? (
-                    <img
-                      src={currentUser.avatarUrl}
-                      alt={currentUser.fullName}
-                      className="w-full h-full object-cover rounded-full bg-slate-900"
-                    />
-                  ) : (
-                    <AccLogo spin3d={false} size="custom" className="w-full h-full" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-full px-1.5 sm:px-2 py-0.5 text-[10.5px] sm:text-xs font-black text-amber-900 tabular-nums">
-                      <Coins className="w-3 h-3 text-amber-500 shrink-0" />
-                      <span>{currentUser ? (playerProfile?.coins ?? 0).toLocaleString('en-IN') : '0'}</span>
-                    </span>
-                    {!currentUser && (
-                      <span className="inline-flex items-center gap-0.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white px-2 py-0.5 rounded-full text-[9.5px] font-black shadow-xs">
-                        Free Join
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10px] sm:text-[11px] font-bold text-slate-600 truncate max-w-[140px] sm:max-w-[210px] mt-0.5">
-                    {currentUser ? `${currentUser.fullName} · ${currentUser.accId}` : 'गेस्ट प्लेयर (क्लिक कर जुड़ें)'}
-                  </p>
-                </div>
-              </button>
-
-              {currentUser && onOpenBgCustomizer && (
-                <button
-                  type="button"
-                  onClick={onOpenBgCustomizer}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] sm:text-[11px] font-black cursor-pointer shrink-0"
-                  title="बैकग्राउंड थीम बदलें"
-                >
-                  <Palette className="w-3.5 h-3.5" />
-                  <span>थीम</span>
-                </button>
-              )}
-            </div>
-
-            {/* Right: Ranking / Tasks / Online Friend / Dashboard */}
-            <div className="flex items-center gap-2 sm:gap-3.5 shrink-0 ml-auto">
-              <button
-                type="button"
-                onClick={() => handleTopActionClick('ranking', '🏆 Ranking Leaderboard')}
-                className="flex flex-col items-center gap-0.5 group cursor-pointer"
-              >
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-rose-500 to-amber-500 text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition border-2 border-white ring-1 ring-rose-200">
-                  <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-black text-slate-700 leading-snug">
-                  Ranking
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTopActionClick('tasks', '📋 Daily Tasks & Spin')}
-                className="flex flex-col items-center gap-0.5 group cursor-pointer"
-              >
-                <div className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition border-2 border-white ring-1 ring-sky-200">
-                  <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500 border border-white" />
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-black text-slate-700 leading-snug">
-                  Tasks
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTopActionClick('friends', '👥 Online Friends')}
-                className="flex flex-col items-center gap-0.5 group cursor-pointer"
-              >
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition border-2 border-white ring-1 ring-emerald-200">
-                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-black text-slate-700 leading-snug whitespace-nowrap">
-                  Friends
-                </span>
-              </button>
-
-              {currentUser && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('dashboard')}
-                  className="flex flex-col items-center gap-0.5 group cursor-pointer"
-                >
-                  <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-violet-600 to-indigo-700 text-white flex items-center justify-center shadow-sm group-hover:scale-105 transition border-2 border-white ring-1 ring-violet-200">
-                    <LayoutDashboard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  </div>
-                  <span className="text-[9px] sm:text-[10px] font-black text-slate-700 leading-snug">
-                    Dashboard
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* 2. TOP VOICE ROOM SPOTLIGHT SECTION WITH 3D LIVE STAGE ANIMATION */}
-          <div className="acc-voice-stage-3d relative rounded-2xl overflow-hidden border-2 border-violet-300/85 p-2 sm:p-2.5 text-white">
-            {/* Special Atmospheric Equalizer & Music Notes Background */}
-            <img
-              src={voiceRoomSpecialBg}
-              alt="Live Voice Room Stage Background"
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#1e0a3c]/90 via-[#3b0764]/75 to-[#172554]/88" />
-            <div aria-hidden="true" className="acc-stage-beam" />
-
-            <div className="relative z-10 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-600 flex items-center justify-center shadow-md border border-white/45 shrink-0">
-                    <Radio className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-yellow-300 animate-pulse" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[9px] font-black uppercase tracking-wider bg-rose-500 text-white px-1.5 py-0.5 rounded-md flex items-center gap-1 shrink-0 shadow-xs">
-                        <span className="w-1.5 h-1.5 rounded-full bg-yellow-300 animate-ping" />
-                        LIVE VOICE ROOM
-                      </span>
-                      <span className="inline-flex items-end gap-[2px] h-3 px-0.5" aria-hidden="true">
-                        <span className="acc-eq-bar" style={{ animationDelay: '0ms' }} />
-                        <span className="acc-eq-bar" style={{ animationDelay: '180ms' }} />
-                        <span className="acc-eq-bar" style={{ animationDelay: '340ms' }} />
-                        <span className="acc-eq-bar" style={{ animationDelay: '110ms' }} />
-                      </span>
-                      <span className="text-[9.5px] sm:text-[10px] font-bold text-cyan-200">
-                        HD Audio • Music
-                      </span>
-                    </div>
-                    <h2 className="acc-voice-title-3d text-xs sm:text-sm font-black tracking-tight leading-tight truncate mt-0.5">
-                      लाइव वॉइस रूम व पार्टी चैट स्टेज (Voice Rooms)
-                    </h2>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleVoiceRoomClick('🎙️ Live Voice Room')}
-                  className="acc-voice-join-ripple-gold px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 hover:brightness-105 text-slate-950 font-black text-[10.5px] sm:text-xs flex items-center gap-1 cursor-pointer shrink-0 transition active:translate-y-0.5"
-                >
-                  <Mic className="w-3.5 h-3.5" />
-                  <span>{currentUser ? 'रूम में प्रवेश करें' : 'वॉइस रूम जॉइन करें'}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              </div>
-
-              {/* 3 Interactive 3D Voice Room Channels side-by-side */}
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-                {FEATURED_VOICE_ROOMS.map((room) => (
-                  <button
-                    key={room.id}
-                    type="button"
-                    onClick={() =>
-                      handleVoiceRoomClick(room.title, { category: room.category, title: room.title })
-                    }
-                    className="acc-voice-card-3d group text-left p-1.5 sm:p-2 rounded-xl bg-white/15 hover:bg-white/24 backdrop-blur-md border border-white/30 cursor-pointer flex items-center justify-between gap-1 min-w-0"
-                  >
-                    <div className="min-w-0 w-full">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className={`inline-block text-[7.5px] sm:text-[8px] font-black px-1 sm:px-1.5 py-0.2 rounded ${room.badgeBg}`}>
-                          {room.tag}
-                        </span>
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                      </div>
-                      <p className="text-[10px] sm:text-xs font-black text-white truncate mt-0.5 drop-shadow-xs">
-                        {room.title}
-                      </p>
-                      <p className="text-[8.5px] sm:text-[9px] text-purple-100 font-semibold flex items-center gap-1 truncate">
-                        <Volume2 className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
-                        <span>{room.users}</span>
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. GAMES SECTION (Compact Hero + 2-Col / 4-Col Vibrant Banner Cards) */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between px-0.5">
-              <h2 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-1.5">
-                <span>Games</span>
-                <span className="text-[9.5px] font-bold bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full">
-                  9 Party Games
-                </span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => handleTopActionClick('records', '🎮 Game Records & Rooms')}
-                className="text-[10.5px] sm:text-[11px] font-bold text-slate-700 hover:text-violet-700 flex items-center gap-1 cursor-pointer"
-              >
-                <Gamepad2 className="w-3.5 h-3.5 text-violet-600" />
-                <span>Game Records →</span>
-              </button>
-            </div>
-
-            {/* Full-Width Top Featured Game Banner: Who's the Spy */}
+        {/* 1. PLAYER IDENTITY & QUICK-ACTION BAR */}
+        <section className="w-full bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200/90 px-3 sm:px-4 py-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3 text-slate-900">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => handleGameCardClick("Who's the Spy", 'whos_spy')}
-              className="w-full relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#38bdf8] via-[#2563eb] to-[#1d4ed8] border border-sky-200 shadow-[0_3px_0_#1e40af] hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-3 sm:px-5 py-1.5 sm:py-2 flex items-center justify-between text-left text-white"
+              onClick={() => {
+                if (!currentUser) {
+                  onRequireGamingAuth?.('🎮 गेमिंग प्रोफाइल व कॉइन्स');
+                } else {
+                  onNavigate('dashboard');
+                }
+              }}
+              className="flex items-center gap-2.5 cursor-pointer group min-w-0 text-left"
+              title={currentUser ? 'मेरा गेमिंग डैशबोर्ड खोलें' : 'फ्री गेमिंग अकाउंट बनाएं / लॉगिन करें'}
             >
-              <div className="space-y-0.5">
-                <span className="inline-flex items-center gap-1 text-[8.5px] font-black uppercase bg-white/20 px-1.5 py-0.5 rounded-full">
-                  <Sparkles className="w-2.5 h-2.5 text-yellow-300" /> Featured Party Game
-                </span>
-                <h3 className="text-sm sm:text-base font-black tracking-tight drop-shadow-sm">
-                  Who&apos;s the Spy
-                </h3>
-                <p className="text-[10px] sm:text-xs text-sky-100 font-semibold">
-                  सुराग पहचानें और जासूस पकड़ें • 4 Players Live
+              <div className="w-10 h-10 rounded-full p-0.5 bg-gradient-to-tr from-[#16083b] via-[#2e1065] to-[#172554] shadow-xs shrink-0 flex items-center justify-center border border-amber-300/60">
+                {currentUser?.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.fullName}
+                    className="w-full h-full object-cover rounded-full bg-slate-900"
+                  />
+                ) : (
+                  <AccLogo spin3d={false} size="custom" className="w-full h-full" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs sm:text-sm font-black text-slate-900 truncate max-w-[165px] sm:max-w-[240px]">
+                    {currentUser ? currentUser.fullName : 'गेस्ट प्लेयर'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-black text-amber-800 tabular-nums font-mono">
+                    <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>{currentUser ? (playerProfile?.coins ?? 0).toLocaleString('en-IN') : '0'}</span>
+                  </span>
+                </div>
+                <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                  {currentUser ? `${currentUser.accId} · डैशबोर्ड खोलें` : 'क्लिक करें और ₹0 में फ्री गेमिंग ID पाएं'}
                 </p>
               </div>
-              {/* Custom Crisp Spy Detective Mascot SVG */}
-              <svg viewBox="0 0 80 72" className="w-12 h-11 sm:w-16 sm:h-13 shrink-0 drop-shadow-lg">
-                <ellipse cx="40" cy="64" rx="22" ry="6" fill="#0f172a" opacity="0.25" />
-                <path d="M22 62 C22 46 58 46 58 62 Z" fill="#1e293b" stroke="#ffffff" strokeWidth="2" />
-                <circle cx="40" cy="36" r="14" fill="#fed7aa" stroke="#0f172a" strokeWidth="2" />
-                <rect x="27" y="31" width="11" height="7" rx="2" fill="#0f172a" />
-                <rect x="42" y="31" width="11" height="7" rx="2" fill="#0f172a" />
-                <line x1="38" y1="34" x2="42" y2="34" stroke="#0f172a" strokeWidth="2" />
-                <ellipse cx="40" cy="23" rx="22" ry="5" fill="#334155" stroke="#0f172a" strokeWidth="2" />
-                <path d="M27 22 L30 9 L50 9 L53 22 Z" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
-                <rect x="28" y="18" width="24" height="3.5" fill="#fbbf24" />
-              </svg>
             </button>
 
-            {/* 2-Column Mobile / 4-Column Desktop Vibrant Game Cards Grid */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2">
-              {WEPLAY_GAME_CARDS.map((card) => (
-                <button
-                  key={card.id}
-                  type="button"
-                  onClick={() => handleGameCardClick(card.title, card.mappedGame)}
-                  className={`relative overflow-hidden rounded-xl sm:rounded-2xl bg-gradient-to-r ${card.gradient} border ${card.border} ${card.shadow} hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-2 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 text-left text-white min-h-[52px] sm:min-h-[58px]`}
-                >
-                  <div className="flex-1 min-w-0 pr-1 z-10">
-                    <span className="text-[11px] sm:text-xs font-black leading-snug drop-shadow-sm block break-words">
-                      {card.title}
-                    </span>
-                    <span className="text-[8.5px] sm:text-[9.5px] font-bold text-white/90 block mt-0.5 leading-snug">
-                      {currentUser ? 'Play Now ▶' : 'Join & Play'}
+            {currentUser && onOpenBgCustomizer && (
+              <button
+                type="button"
+                onClick={onOpenBgCustomizer}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 text-slate-700 hover:text-indigo-800 text-xs font-bold cursor-pointer shrink-0 transition whitespace-nowrap"
+                title="बैकग्राउंड थीम बदलें"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">थीम</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 ml-auto overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => handleTopActionClick('ranking', '🏆 Ranking Leaderboard')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200/80 text-rose-900 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+            >
+              <Trophy className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>Ranking</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleTopActionClick('tasks', '📋 Daily Tasks & Spin')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200/80 text-sky-900 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+              <span>Tasks</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleTopActionClick('friends', '👥 Online Friends')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 text-emerald-900 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+            >
+              <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Friends</span>
+            </button>
+
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                <span>Dashboard</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onRequireGamingAuth?.('🎮 फ्री गेमिंग रजिस्ट्रेशन')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-105 text-white text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Gamepad2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Free Join (₹0)</span>
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* 2. DOMINANT HERO SPOTLIGHT: LIVE VOICE ROOMS STAGE */}
+        <section className="acc-voice-stage-3d relative rounded-2xl overflow-hidden border border-violet-300/70 p-3.5 sm:p-5 text-white">
+          <img
+            src={voiceRoomSpecialBg}
+            alt="Live Voice Room Stage Background"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#16083b]/95 via-[#2e1065]/82 to-[#172554]/92" />
+          <div aria-hidden="true" className="acc-stage-beam" />
+
+          <div className="relative z-10 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-600 flex items-center justify-center shadow-md border border-white/30 shrink-0">
+                  <Radio className="w-5 h-5 text-yellow-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-cyan-200">
+                    <span className="text-rose-300 font-black">LIVE VOICE ROOMS</span>
+                    <span aria-hidden="true" className="text-white/40">•</span>
+                    <span>HD Audio &amp; Music Stage</span>
+                    <span className="inline-flex items-end gap-[2px] h-3 px-0.5" aria-hidden="true">
+                      <span className="acc-eq-bar" style={{ animationDelay: '0ms' }} />
+                      <span className="acc-eq-bar" style={{ animationDelay: '180ms' }} />
+                      <span className="acc-eq-bar" style={{ animationDelay: '340ms' }} />
                     </span>
                   </div>
-                  <div className="shrink-0 scale-85 sm:scale-95">{card.mascotSvg}</div>
+                  <h1 className="acc-voice-title-3d text-base sm:text-xl font-black tracking-tight leading-snug mt-0.5">
+                    लाइव वॉइस रूम्स व पार्टी चैट स्टेज
+                  </h1>
+                  <p className="text-xs text-purple-100/90 mt-0.5">
+                    दोस्तों के साथ लाइव माइक, अंताक्षरी म्यूज़िक और स्क्वाड वॉइस चैट में तुरंत जुड़ें
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleVoiceRoomClick('🎙️ Live Voice Room')}
+                className="acc-voice-join-ripple-gold px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500 hover:brightness-105 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition active:translate-y-0.5 whitespace-nowrap"
+              >
+                <Mic className="w-4 h-4 shrink-0" />
+                <span>{currentUser ? 'वॉइस रूम खोलें' : 'वॉइस रूम जॉइन करें'}</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+            </div>
+
+            {/* 3 Responsive Voice Channels (1 col on narrow phones, 3 cols on sm+) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+              {FEATURED_VOICE_ROOMS.map((room) => (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() =>
+                    handleVoiceRoomClick(room.title, { category: room.category, title: room.title })
+                  }
+                  className="acc-voice-card-3d group text-left p-2.5 sm:p-3 rounded-xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/25 cursor-pointer flex items-center justify-between gap-2 min-w-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                        {room.tag}
+                      </span>
+                      <span className="text-[10px] font-semibold text-emerald-300 flex items-center gap-1 shrink-0">
+                        <Volume2 className="w-3 h-3" />
+                        <span>{room.users}</span>
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-black text-white truncate mt-1">
+                      {room.title}
+                    </p>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-white/70 group-hover:text-amber-300 group-hover:translate-x-0.5 transition shrink-0" />
                 </button>
               ))}
             </div>
           </div>
+        </section>
 
-          {/* 4. MANDATORY SWIS / TWIS REAL PLATFORM REDIRECT BAR */}
-          <div className="rounded-xl sm:rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50 to-yellow-50 border border-amber-300 px-2.5 sm:px-3 py-1.5 flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-2">
-            <div className="flex items-center gap-2 min-w-0 text-center sm:text-left">
-              <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
-                <Briefcase className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </div>
-              <p className="text-[10.5px] sm:text-xs font-bold text-slate-800 leading-snug">
-                <strong className="text-amber-950">SWIS (3.30% बचत)</strong> या{' '}
-                <strong className="text-amber-950">TWIS (₹150 रेफरल)</strong> जॉइन करना है? कृपया हमारे असली प्लेटफॉर्म{' '}
-                <strong className="font-mono text-orange-700">accindia.github.io</strong> पर जाएं!
+        {/* 3. GAMES DIRECTORY SECTION */}
+        <section className="w-full bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200/90 p-3 sm:p-4 shadow-xs space-y-3 text-slate-900">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-slate-900">
+                पार्टी गेम्स (Party Games)
+              </h2>
+              <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                9 मल्टीप्लेयर गेम्स
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleTopActionClick('records', '🎮 Game Records & Rooms')}
+              className="text-xs font-bold text-violet-700 hover:text-violet-900 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Game Records →</span>
+            </button>
+          </div>
+
+          {/* Featured Banner: Who's the Spy */}
+          <button
+            type="button"
+            onClick={() => handleGameCardClick("Who's the Spy", 'whos_spy')}
+            className="w-full relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0284c7] via-[#2563eb] to-[#1e40af] border border-sky-300/60 shadow-sm hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-4 sm:px-6 py-3 flex items-center justify-between gap-4 text-left text-white"
+          >
+            <div className="space-y-1 min-w-0">
+              <span className="text-[10.5px] font-black uppercase tracking-wider text-yellow-300 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 shrink-0" /> Featured Party Game
+              </span>
+              <h3 className="text-base sm:text-lg font-black tracking-tight">
+                Who&apos;s the Spy
+              </h3>
+              <p className="text-xs text-sky-100 font-medium">
+                सुराग पहचानें और जासूस पकड़ें • 4 Players Live
               </p>
             </div>
-            <a
-              href="https://accindia.github.io"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-2.5 sm:px-3 py-1 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white font-black text-[10.5px] sm:text-[11px] flex items-center gap-1.5 shrink-0 shadow-xs transition"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>accindia.github.io पर जाएं</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
+            <svg viewBox="0 0 80 72" className="w-14 h-12 sm:w-16 sm:h-14 shrink-0 drop-shadow-md">
+              <ellipse cx="40" cy="64" rx="22" ry="6" fill="#0f172a" opacity="0.25" />
+              <path d="M22 62 C22 46 58 46 58 62 Z" fill="#1e293b" stroke="#ffffff" strokeWidth="2" />
+              <circle cx="40" cy="36" r="14" fill="#fed7aa" stroke="#0f172a" strokeWidth="2" />
+              <rect x="27" y="31" width="11" height="7" rx="2" fill="#0f172a" />
+              <rect x="42" y="31" width="11" height="7" rx="2" fill="#0f172a" />
+              <line x1="38" y1="34" x2="42" y2="34" stroke="#0f172a" strokeWidth="2" />
+              <ellipse cx="40" cy="23" rx="22" ry="5" fill="#334155" stroke="#0f172a" strokeWidth="2" />
+              <path d="M27 22 L30 9 L50 9 L53 22 Z" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
+              <rect x="28" y="18" width="24" height="3.5" fill="#fbbf24" />
+            </svg>
+          </button>
+
+          {/* 8 Party Games Grid: 2 Cols Mobile / 4 Cols Desktop */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+            {WEPLAY_GAME_CARDS.map((card) => (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => handleGameCardClick(card.title, card.mappedGame)}
+                className={`relative overflow-hidden rounded-xl bg-gradient-to-br ${card.gradient} border ${card.border} ${card.shadow} hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-3 py-2.5 flex items-center justify-between gap-2 text-left text-white min-h-[68px]`}
+              >
+                <div className="flex-1 min-w-0 z-10">
+                  <span className="text-xs sm:text-[13px] font-black leading-snug drop-shadow-xs block break-words">
+                    {card.title}
+                  </span>
+                  <span className="text-[10px] font-bold text-white/90 block mt-0.5">
+                    {currentUser ? 'Play Now ▶' : 'Join & Play'}
+                  </span>
+                </div>
+                <div className="shrink-0">{card.mascotSvg}</div>
+              </button>
+            ))}
           </div>
-        </div>
+        </section>
+
+        {/* 4. MANDATORY SWIS / TWIS REAL PLATFORM REDIRECT BAR */}
+        <section className="w-full rounded-2xl bg-amber-50/95 border border-amber-300 px-3.5 sm:px-4 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 shadow-xs">
+          <div className="flex items-center gap-2.5 min-w-0 text-center sm:text-left">
+            <div className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+              <Briefcase className="w-4 h-4" />
+            </div>
+            <p className="text-xs font-semibold text-slate-800 leading-snug">
+              <strong className="text-amber-950">SWIS (3.30% बचत)</strong> या{' '}
+              <strong className="text-amber-950">TWIS (₹150 रेफरल)</strong> जॉइन करना है? कृपया हमारे असली प्लेटफॉर्म{' '}
+              <strong className="font-mono text-orange-700">accindia.github.io</strong> पर जाएं!
+            </p>
+          </div>
+          <a
+            href="https://accindia.github.io"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-105 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-xs transition whitespace-nowrap"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>accindia.github.io पर जाएं</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </section>
       </div>
     </div>
   );

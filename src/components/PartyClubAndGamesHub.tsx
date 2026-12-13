@@ -318,7 +318,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
                   className="relative flex items-center gap-1 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-full px-2 py-1 text-[10.5px] font-black text-rose-700 cursor-pointer transition"
                   title="एडमिन संदेश व सूचनाएं"
                 >
-                  <Bell className={`w-3 h-3 ${unreadNotifications > 0 ? 'animate-bounce' : ''}`} />
+                  <Bell className="w-3 h-3" />
                   {unreadNotifications > 0 && (
                     <span className="px-1 rounded-full bg-rose-600 text-white text-[9px]">
                       {unreadNotifications}
@@ -588,7 +588,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
                 </svg>
                 <div className="absolute inset-0 flex items-center justify-center">
                   {voiceGoalMet ? (
-                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow ring-2 ring-white animate-bounce">
+                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow ring-2 ring-white">
                       <Crown className="w-4 h-4 fill-slate-950/15" />
                     </div>
                   ) : (
@@ -610,7 +610,7 @@ export const PartyClubAndGamesHub: React.FC<PartyClubAndGamesHubProps> = ({
                   </span>
                   {inVoiceRoomLive && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[9.5px] font-black">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       LIVE
                     </span>
                   )}

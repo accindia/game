@@ -3,6 +3,7 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocFromServer,
   getDocs,
   getDocsFromServer,
   updateDoc,
@@ -27,11 +28,19 @@ import {
   Friendship,
   SocialNotification,
   MomentPost,
+  MemberPrivateProfile,
 } from '../types';
 import { ensureSafeFirestoreSize } from '../utils/imageCompressor';
+import {
+  ensureAnonymousSessionIfUnauthenticated,
+  getFirebaseAuthDiagnostics,
+  isAdminAuthActive,
+} from '../utils/firebaseAuthLink';
 
 // Collections
 const MEMBERS_COL = 'members';
+const MEMBERS_PRIVATE_SUBCOL = 'private';
+const MEMBER_PRIVATE_PROFILE_DOC = 'profile';
 const TRANSACTIONS_COL = 'transactions';
 const REFERRALS_COL = 'referrals';
 const WITHDRAWALS_COL = 'withdrawals';
@@ -485,6 +494,12 @@ async function prepareCleanMember(member: Member, stripHeavyMedia: boolean = fal
   cleanMember.status = normalizeValidStatus(cleanMember.status);
   cleanMember.createdAt = String(cleanMember.createdAt || new Date().toISOString()).slice(0, 64);
 
+  if (cleanMember.ownerUid !== undefined && cleanMember.ownerUid !== null) {
+    const trimmedUid = String(cleanMember.ownerUid).trim().slice(0, 128);
+    if (trimmedUid) cleanMember.ownerUid = trimmedUid;
+    else delete cleanMember.ownerUid;
+  }
+
   if (cleanMember.email !== undefined) {
     cleanMember.email = String(cleanMember.email || '').trim().slice(0, 200);
   }
@@ -653,6 +668,28 @@ export const FirestoreService = {
         return { flushed: 0, remaining: queueList.length };
       }
 
+      await auth.authStateReady?.().catch(() => {});
+      if (!auth.currentUser?.uid && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+        await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+      }
+
+      const hasMemberAuth = () => Boolean(auth.currentUser?.uid || isAdminAuthActive());
+      const requiresAuthForItem = (item: PendingCloudWrite): boolean => {
+        if (item.collection === SETTINGS_COL) return !isAdminAuthActive();
+        if (
+          item.collection === TRANSACTIONS_COL ||
+          item.collection === REFERRALS_COL ||
+          item.collection === WITHDRAWALS_COL ||
+          item.collection === PASSBOOK_COL
+        ) {
+          return !hasMemberAuth();
+        }
+        if (item.collection === MEMBERS_COL && (item.mode === 'update' || Boolean(item.data?.ownerUid))) {
+          return !hasMemberAuth();
+        }
+        return false;
+      };
+
       let flushed = 0;
       const remainingQueue: PendingCloudWrite[] = [];
 
@@ -661,6 +698,35 @@ export const FirestoreService = {
         if (isFirestoreWritePaused()) {
           remainingQueue.push(...queueList.slice(i));
           break;
+        }
+        if (requiresAuthForItem(item)) {
+          remainingQueue.push(item);
+          continue;
+        }
+        if (item.collection === MEMBERS_COL && !hasMemberAuth()) {
+          const d = item.data || {};
+          const isInitialCreatePayload =
+            (!d.role || d.role === 'member') &&
+            ((d.plan === 'GAMING' && d.status === 'verified') ||
+              (['SWIS', 'TWIS', 'COMBO'].includes(String(d.plan || '')) && d.status === 'pending')) &&
+            !d.realAppLinkApproved &&
+            Number(d.walletBalance || 0) === 0 &&
+            Number(d.totalEarnings || 0) === 0 &&
+            Number(d.swisEarnings || 0) === 0 &&
+            Number(d.twisEarnings || 0) === 0;
+          if (!isInitialCreatePayload) {
+            remainingQueue.push(item);
+            continue;
+          }
+          const existsState = await this.checkMemberExistsInCloud(item.docId);
+          if (existsState === 'exists') {
+            // Already present in cloud; keep queued only if user later signs in, do not throw permission error
+            continue;
+          }
+          if (existsState === 'unknown') {
+            remainingQueue.push(item);
+            continue;
+          }
         }
         try {
           const ref = doc(db, item.collection, sanitizeDocId(item.docId));
@@ -688,10 +754,6 @@ export const FirestoreService = {
           }
           if (isFirestorePermissionError(err)) {
             handleFirestoreError(err, OperationType.WRITE, `${item.collection}/${item.docId}`);
-            // Drop permanently malformed/invalid item only after 3 attempts to avoid blocking queue forever
-            if ((item.retryCount || 0) < 2) {
-              remainingQueue.push({ ...item, retryCount: (item.retryCount || 0) + 1 });
-            }
           } else {
             remainingQueue.push({ ...item, retryCount: (item.retryCount || 0) + 1 });
           }
@@ -751,18 +813,23 @@ export const FirestoreService = {
     }
   },
 
-  async getMembers(): Promise<Member[]> {
+  async getMembersWithStatus(): Promise<{ members: Member[]; ok: boolean }> {
     try {
       const membersQuery = query(collection(db, MEMBERS_COL), limit(500));
       let snap;
+      let fromServerOk = true;
       try {
-        snap = await withTimeout(getDocsFromServer(membersQuery), 3500, 'getMembers server');
+        snap = await withTimeout(getDocsFromServer(membersQuery), 6000, 'getMembers server');
       } catch {
+        fromServerOk = false;
         snap = await getDocs(membersQuery);
       }
       const list = snap.docs.map((d) => sanitizeMember(d.data(), d.id));
-      cachedMembersSnapshot = list;
-      return list;
+      if (list.length > 0 || fromServerOk) {
+        cachedMembersSnapshot = list;
+      }
+      const authoritativeOk = fromServerOk || (list.length > 0 && !snap.metadata?.fromCache);
+      return { members: list, ok: authoritativeOk };
     } catch (err) {
       if (isFirestoreQuotaError(err)) {
         markFirestoreWritePaused(err);
@@ -771,13 +838,89 @@ export const FirestoreService = {
       } else {
         console.warn('Error fetching members from Firestore:', err);
       }
-      return [];
+      return { members: [], ok: false };
     }
   },
 
+  async getMembers(): Promise<Member[]> {
+    const res = await this.getMembersWithStatus();
+    return res.members;
+  },
+
+  async checkMemberExistsInCloud(accId: string): Promise<'exists' | 'missing' | 'unknown'> {
+    const docId = sanitizeDocId(accId);
+    if (!docId) return 'unknown';
+    try {
+      const snap = await withTimeout(
+        getDocFromServer(doc(db, MEMBERS_COL, docId)),
+        3500,
+        'checkMemberExists'
+      );
+      return snap.exists() ? 'exists' : 'missing';
+    } catch {
+      return 'unknown';
+    }
+  },
+
+  async findAvailableAccId(
+    initialId: string,
+    generateNextFn: (takenIds: string[]) => string
+  ): Promise<string> {
+    const takenIds: string[] = [];
+    let candidate = initialId;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const status = await this.checkMemberExistsInCloud(candidate);
+      if (status === 'missing' || status === 'unknown') {
+        return candidate;
+      }
+      takenIds.push(candidate);
+      const nextCandidate = generateNextFn(takenIds);
+      if (!nextCandidate || nextCandidate === candidate) break;
+      candidate = nextCandidate;
+    }
+    return candidate;
+  },
+
   async saveMemberDetailed(member: Member): Promise<{ ok: boolean; reason?: string; usedCompactFallback?: boolean }> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanMember = await prepareCleanMember(member, false);
     const docId = sanitizeDocId(cleanMember.accId);
+
+    if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+      await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+    }
+    if (!isAdminAuthActive()) {
+      if (auth.currentUser?.uid) {
+        if (!cleanMember.ownerUid) {
+          cleanMember.ownerUid = auth.currentUser.uid;
+        }
+      } else if (cleanMember.ownerUid) {
+        // Without active Firebase Auth, omit ownerUid so public registration rule allows initial doc creation
+        delete cleanMember.ownerUid;
+      }
+    }
+
+    // Without active Firebase Auth/Admin session, only valid brand-new initial creates are permitted by rules
+    if (!auth.currentUser?.uid && !isAdminAuthActive()) {
+      const isInitialCreatePayload =
+        (!cleanMember.role || cleanMember.role === 'member') &&
+        ((cleanMember.plan === 'GAMING' && cleanMember.status === 'verified') ||
+          (['SWIS', 'TWIS', 'COMBO'].includes(cleanMember.plan) && cleanMember.status === 'pending')) &&
+        !cleanMember.realAppLinkApproved &&
+        Number(cleanMember.walletBalance || 0) === 0 &&
+        Number(cleanMember.totalEarnings || 0) === 0 &&
+        Number(cleanMember.swisEarnings || 0) === 0 &&
+        Number(cleanMember.twisEarnings || 0) === 0;
+
+      if (!isInitialCreatePayload) {
+        return { ok: false, reason: 'क्लाउड अपडेट के लिए Firebase Auth सक्रिय होना आवश्यक है' };
+      }
+
+      const existingStatus = await this.checkMemberExistsInCloud(docId);
+      if (existingStatus === 'exists') {
+        return { ok: false, reason: 'यह ID पहले से क्लाउड पर मौजूद है (लॉगिन/Auth आवश्यक है)' };
+      }
+    }
 
     const clearPauseIfAny = () => {
       if (isFirestoreWritePaused()) {
@@ -801,6 +944,9 @@ export const FirestoreService = {
 
     try {
       await withTimeout(setDoc(doc(db, MEMBERS_COL, docId), cleanMember), 15000, 'saveMember');
+      if (auth.currentUser?.uid || isAdminAuthActive()) {
+        await this.saveMemberPrivateProfile(cleanMember).catch(() => false);
+      }
       clearPauseIfAny();
       return { ok: true };
     } catch (err) {
@@ -812,13 +958,13 @@ export const FirestoreService = {
         return { ok: false, reason: 'Firebase दैनिक राइट कोटा अस्थायी रूप से व्यस्त है (कतार में सुरक्षित)' };
       }
 
-      // If permission-denied OR size/invalid-argument error occurred, immediately retry once with stripped compact payload
-      if (isFirestorePermissionError(err) || isFirestoreDocumentSizeError(err)) {
-        if (isFirestorePermissionError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, `${MEMBERS_COL}/${docId}`);
-        } else {
-          console.warn('Member payload exceeded Firestore limit, attempting compact retry...');
-        }
+      if (isFirestorePermissionError(err)) {
+        handleFirestoreError(err, OperationType.WRITE, `${MEMBERS_COL}/${docId}`);
+        return { ok: false, reason: errMsg };
+      }
+
+      if (isFirestoreDocumentSizeError(err)) {
+        console.warn('Member payload exceeded Firestore limit, attempting compact retry...');
         try {
           const compactMember = await prepareCleanMember(cleanMember, true);
           await withTimeout(setDoc(doc(db, MEMBERS_COL, docId), compactMember), 10000, 'saveMember compact');
@@ -827,6 +973,10 @@ export const FirestoreService = {
         } catch (retryErr) {
           const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
           if (isFirestoreQuotaError(retryErr)) markFirestoreWritePaused(retryErr);
+          else if (isFirestorePermissionError(retryErr)) {
+            handleFirestoreError(retryErr, OperationType.WRITE, `${MEMBERS_COL}/${docId}`);
+            return { ok: false, reason: retryMsg };
+          }
           console.warn('Compact retry saving member to Firestore failed:', retryErr);
           await enqueuePendingWrite(MEMBERS_COL, docId, 'set', await prepareCleanMember(cleanMember, true));
           return { ok: false, reason: retryMsg };
@@ -845,6 +995,7 @@ export const FirestoreService = {
   },
 
   async updateMember(accId: string, updates: Partial<Member>, fullMemberFallback?: Member): Promise<boolean> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanUpdates: Partial<Member> = JSON.parse(JSON.stringify(updates));
     if (cleanUpdates.paymentScreenshotUrl) {
       cleanUpdates.paymentScreenshotUrl = await compressOrCapMediaField(
@@ -862,8 +1013,14 @@ export const FirestoreService = {
     }
 
     const docId = sanitizeDocId(accId);
-    if (isFirestoreWritePaused()) {
-      if (fullMemberFallback) {
+    if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+      await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+    }
+
+    if (isFirestoreWritePaused() || (!auth.currentUser?.uid && !isAdminAuthActive())) {
+      if (fullMemberFallback && !auth.currentUser?.uid && !isAdminAuthActive()) {
+        await enqueuePendingWrite(MEMBERS_COL, docId, 'update', cleanUpdates);
+      } else if (fullMemberFallback) {
         const cleanFull = await prepareCleanMember({ ...fullMemberFallback, ...cleanUpdates });
         await enqueuePendingWrite(MEMBERS_COL, docId, 'set', cleanFull);
       } else {
@@ -875,9 +1032,48 @@ export const FirestoreService = {
     try {
       const ref = doc(db, MEMBERS_COL, docId);
       await withTimeout(updateDoc(ref, cleanUpdates), 6000, 'updateMember');
+
+      const hasPrivateField =
+        'ownerUid' in cleanUpdates ||
+        'email' in cleanUpdates ||
+        'mobile' in cleanUpdates ||
+        'whatsapp' in cleanUpdates ||
+        'payoutDetails' in cleanUpdates ||
+        'walletBalance' in cleanUpdates ||
+        'totalEarnings' in cleanUpdates ||
+        'swisEarnings' in cleanUpdates ||
+        'twisEarnings' in cleanUpdates ||
+        'utrNumber' in cleanUpdates ||
+        'paymentScreenshotUrl' in cleanUpdates;
+
+      if (hasPrivateField && (auth.currentUser?.uid || isAdminAuthActive())) {
+        if (fullMemberFallback) {
+          this.saveMemberPrivateProfile({ ...fullMemberFallback, ...cleanUpdates }).catch(() => false);
+        } else {
+          const privRef = doc(db, MEMBERS_COL, docId, MEMBERS_PRIVATE_SUBCOL, MEMBER_PRIVATE_PROFILE_DOC);
+          const privPatch: Record<string, unknown> = {
+            accId: docId,
+            updatedAt: new Date().toISOString(),
+          };
+          if (cleanUpdates.ownerUid !== undefined) privPatch.ownerUid = cleanUpdates.ownerUid;
+          if (cleanUpdates.email !== undefined) privPatch.email = cleanUpdates.email;
+          if (cleanUpdates.mobile !== undefined) privPatch.mobile = cleanUpdates.mobile;
+          if (cleanUpdates.whatsapp !== undefined) privPatch.whatsapp = cleanUpdates.whatsapp;
+          if (cleanUpdates.payoutDetails !== undefined) privPatch.payoutDetails = cleanUpdates.payoutDetails;
+          if (cleanUpdates.walletBalance !== undefined) privPatch.walletBalance = cleanUpdates.walletBalance;
+          if (cleanUpdates.totalEarnings !== undefined) privPatch.totalEarnings = cleanUpdates.totalEarnings;
+          if (cleanUpdates.swisEarnings !== undefined) privPatch.swisEarnings = cleanUpdates.swisEarnings;
+          if (cleanUpdates.twisEarnings !== undefined) privPatch.twisEarnings = cleanUpdates.twisEarnings;
+          if (cleanUpdates.utrNumber !== undefined) privPatch.utrNumber = cleanUpdates.utrNumber;
+          if (cleanUpdates.paymentScreenshotUrl !== undefined) {
+            privPatch.paymentScreenshotUrl = cleanUpdates.paymentScreenshotUrl;
+          }
+          withTimeout(setDoc(privRef, privPatch, { merge: true }), 4500, 'updatePrivateProfile').catch(() => {});
+        }
+      }
       return true;
     } catch (err) {
-      if ((isFirestoreNotFoundError(err) || isFirestorePermissionError(err)) && fullMemberFallback) {
+      if (isFirestoreNotFoundError(err) && fullMemberFallback) {
         return this.saveMember({ ...fullMemberFallback, ...cleanUpdates });
       }
       if (isFirestoreQuotaError(err)) {
@@ -903,6 +1099,100 @@ export const FirestoreService = {
       );
       return false;
     }
+  },
+
+  async saveMemberPrivateProfile(member: Member, explicitOwnerUid?: string): Promise<boolean> {
+    if (isFirestoreWritePaused()) return false;
+    await auth.authStateReady?.().catch(() => {});
+    if (!isAdminAuthActive() && !auth.currentUser?.uid) {
+      return false;
+    }
+    const safeAccId = sanitizeDocId(member.accId || member.id);
+    if (!safeAccId) return false;
+
+    const resolvedUid = String(
+      explicitOwnerUid ||
+        member.ownerUid ||
+        (!isAdminAuthActive() ? auth.currentUser?.uid || '' : '')
+    )
+      .trim()
+      .slice(0, 128);
+
+    if (!isAdminAuthActive() && resolvedUid && auth.currentUser?.uid && resolvedUid !== auth.currentUser.uid) {
+      return false;
+    }
+
+    const payload: MemberPrivateProfile = {
+      accId: safeAccId,
+      ...(resolvedUid ? { ownerUid: resolvedUid } : {}),
+      mobile: String(member.mobile || '').trim().slice(0, 24),
+      whatsapp: String(member.whatsapp || member.mobile || '').trim().slice(0, 24),
+      email: String(member.email || '').trim().slice(0, 200),
+      utrNumber: String(member.utrNumber || '').trim().slice(0, 64),
+      paymentScreenshotUrl:
+        member.paymentScreenshotUrl && member.paymentScreenshotUrl.length <= 750000
+          ? member.paymentScreenshotUrl
+          : '',
+      ...(member.payoutDetails ? { payoutDetails: JSON.parse(JSON.stringify(member.payoutDetails)) } : {}),
+      walletBalance: clampNonNegNumber(member.walletBalance),
+      totalEarnings: clampNonNegNumber(member.totalEarnings),
+      swisEarnings: clampNonNegNumber(member.swisEarnings),
+      twisEarnings: clampNonNegNumber(member.twisEarnings),
+      updatedAt: new Date().toISOString(),
+    };
+
+    try {
+      const privRef = doc(db, MEMBERS_COL, safeAccId, MEMBERS_PRIVATE_SUBCOL, MEMBER_PRIVATE_PROFILE_DOC);
+      await withTimeout(setDoc(privRef, payload, { merge: true }), 5000, 'saveMemberPrivateProfile');
+      return true;
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) {
+        markFirestoreWritePaused(err);
+      }
+      return false;
+    }
+  },
+
+  async getMemberPrivateProfile(accId: string): Promise<MemberPrivateProfile | null> {
+    const safeAccId = sanitizeDocId(accId);
+    if (!safeAccId) return null;
+    try {
+      const privRef = doc(db, MEMBERS_COL, safeAccId, MEMBERS_PRIVATE_SUBCOL, MEMBER_PRIVATE_PROFILE_DOC);
+      const snap = await withTimeout(getDoc(privRef), 4500, 'getMemberPrivateProfile');
+      if (!snap.exists()) return null;
+      return snap.data() as MemberPrivateProfile;
+    } catch {
+      return null;
+    }
+  },
+
+  async mergeMemberWithPrivateProfile(member: Member): Promise<Member> {
+    const priv = await this.getMemberPrivateProfile(member.accId);
+    if (!priv) return member;
+    return {
+      ...member,
+      ownerUid: priv.ownerUid || member.ownerUid,
+      mobile: priv.mobile || member.mobile,
+      whatsapp: priv.whatsapp || member.whatsapp,
+      email: priv.email || member.email,
+      utrNumber: priv.utrNumber ?? member.utrNumber,
+      paymentScreenshotUrl: priv.paymentScreenshotUrl || member.paymentScreenshotUrl,
+      payoutDetails: priv.payoutDetails || member.payoutDetails,
+      walletBalance: typeof priv.walletBalance === 'number' ? priv.walletBalance : member.walletBalance,
+      totalEarnings: typeof priv.totalEarnings === 'number' ? priv.totalEarnings : member.totalEarnings,
+      swisEarnings: typeof priv.swisEarnings === 'number' ? priv.swisEarnings : member.swisEarnings,
+      twisEarnings: typeof priv.twisEarnings === 'number' ? priv.twisEarnings : member.twisEarnings,
+    };
+  },
+
+  async syncPrivateProfilesForMembers(membersList: Member[]): Promise<number> {
+    let synced = 0;
+    for (const m of membersList) {
+      if (isFirestoreWritePaused()) break;
+      const ok = await this.saveMemberPrivateProfile(m);
+      if (ok) synced += 1;
+    }
+    return synced;
   },
 
   // Check whether @username is globally unique across Firestore
@@ -1080,9 +1370,13 @@ export const FirestoreService = {
   },
 
   async saveTransaction(tx: RechargeTransaction): Promise<boolean> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanTx = JSON.parse(JSON.stringify(tx));
     const docId = sanitizeDocId(tx.id);
-    if (isFirestoreWritePaused()) {
+    if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+      await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+    }
+    if (isFirestoreWritePaused() || (!auth.currentUser?.uid && !isAdminAuthActive())) {
       await enqueuePendingWrite(TRANSACTIONS_COL, docId, 'set', cleanTx);
       return false;
     }
@@ -1115,9 +1409,13 @@ export const FirestoreService = {
   },
 
   async saveReferral(refRecord: ReferralRecord): Promise<boolean> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanRef = JSON.parse(JSON.stringify(refRecord));
     const docId = sanitizeDocId(refRecord.id);
-    if (isFirestoreWritePaused()) {
+    if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+      await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+    }
+    if (isFirestoreWritePaused() || (!auth.currentUser?.uid && !isAdminAuthActive())) {
       await enqueuePendingWrite(REFERRALS_COL, docId, 'set', cleanRef);
       return false;
     }
@@ -1150,9 +1448,13 @@ export const FirestoreService = {
   },
 
   async saveWithdrawal(wd: WithdrawalRequest): Promise<boolean> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanWd = JSON.parse(JSON.stringify(wd));
     const docId = sanitizeDocId(wd.id);
-    if (isFirestoreWritePaused()) {
+    if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+      await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+    }
+    if (isFirestoreWritePaused() || (!auth.currentUser?.uid && !isAdminAuthActive())) {
       await enqueuePendingWrite(WITHDRAWALS_COL, docId, 'set', cleanWd);
       return false;
     }
@@ -1178,9 +1480,10 @@ export const FirestoreService = {
     updates: Partial<WithdrawalRequest>,
     fullFallback?: WithdrawalRequest
   ): Promise<boolean> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanUpdates = JSON.parse(JSON.stringify(updates));
     const docId = sanitizeDocId(id);
-    if (isFirestoreWritePaused()) {
+    if (isFirestoreWritePaused() || !isAdminAuthActive()) {
       await enqueuePendingWrite(
         WITHDRAWALS_COL,
         docId,
@@ -1233,9 +1536,13 @@ export const FirestoreService = {
   },
 
   async savePassbookEntry(entry: PassbookEntry): Promise<boolean> {
+    await auth.authStateReady?.().catch(() => {});
     const cleanEntry = JSON.parse(JSON.stringify(entry));
     const docId = sanitizeDocId(entry.id);
-    if (isFirestoreWritePaused()) {
+    if (!auth.currentUser?.uid && !isAdminAuthActive() && !getFirebaseAuthDiagnostics().anonProviderDisabled) {
+      await ensureAnonymousSessionIfUnauthenticated().catch(() => null);
+    }
+    if (isFirestoreWritePaused() || (!auth.currentUser?.uid && !isAdminAuthActive())) {
       await enqueuePendingWrite(PASSBOOK_COL, docId, 'set', cleanEntry);
       return false;
     }
@@ -1507,7 +1814,8 @@ export const FirestoreService = {
       }
     }
 
-    if (isFirestoreWritePaused()) {
+    await auth.authStateReady?.().catch(() => {});
+    if (isFirestoreWritePaused() || !isAdminAuthActive()) {
       await enqueuePendingWrite(SETTINGS_COL, SITE_CONFIG_DOC, 'merge', clean);
       return false;
     }

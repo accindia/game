@@ -45,6 +45,7 @@ import { ImageCropperModal, CropShape } from './ImageCropperModal';
 import { AccLogo } from '../assets/logo';
 import { hashPassword } from '../utils/passwordCrypto';
 import { apiUrl, getCachedBackendAvailability, isJsonResponse } from '../utils/apiBase';
+import { ensureMemberFirebaseAuth } from '../utils/firebaseAuthLink';
 
 interface RegistrationModalProps {
   onSuccess: (newMember: Member) => void;
@@ -560,11 +561,19 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       }
 
       // 2. Generate Strictly Unique ASCII ACC ID across Cloud + Local
-      const newAccId = generateAccId(fullName, plan, existingMembers);
+      const initialAccId = generateAccId(fullName, plan, existingMembers);
+      const newAccId = await FirestoreService.findAvailableAccId(initialAccId, (takenIds) =>
+        generateAccId(fullName, plan, [
+          ...existingMembers,
+          ...takenIds.map((id) => ({ accId: id } as Member)),
+        ])
+      );
+      const authLink = await ensureMemberFirebaseAuth(newAccId, accountPassword.trim() || cleanMobile);
 
       const newMember: Member = {
         id: `mem-${Date.now()}`,
         accId: newAccId,
+        ...(authLink.uid ? { ownerUid: authLink.uid } : {}),
         username: cleanUsername,
         usernameLower: cleanUsername,
         fullName: fullName.trim(),
@@ -721,13 +730,21 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
         return;
       }
 
-      const newAccId = generateAccId(fullName, 'GAMING', existingMembers);
+      const initialAccId = generateAccId(fullName, 'GAMING', existingMembers);
+      const newAccId = await FirestoreService.findAvailableAccId(initialAccId, (takenIds) =>
+        generateAccId(fullName, 'GAMING', [
+          ...existingMembers,
+          ...takenIds.map((id) => ({ accId: id } as Member)),
+        ])
+      );
+      const authLink = await ensureMemberFirebaseAuth(newAccId, accountPassword.trim() || cleanMobile);
       const todayDate = new Date().toISOString().split('T')[0];
       const nowIso = new Date().toISOString();
 
       const newGamingMember: Member = {
         id: `mem-${Date.now()}`,
         accId: newAccId,
+        ...(authLink.uid ? { ownerUid: authLink.uid } : {}),
         username: cleanUsername,
         usernameLower: cleanUsername,
         fullName: fullName.trim(),

@@ -9,6 +9,10 @@ service cloud.firestore {
     // against deletion (allow delete: if false).
     // ===============================================================
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isValidId(id) {
       return id is string
         && id.size() >= 2
@@ -32,6 +36,21 @@ service cloud.firestore {
       return !(key in data)
         || data[key] == null
         || data[key] is bool;
+    }
+
+    function isVerifiedAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admin_operators/$(request.auth.uid))
+        && exists(/databases/$(database)/documents/admin_vault_proof/vault)
+        && get(/databases/$(database)/documents/admin_operators/$(request.auth.uid)).data.proofDigest
+           == get(/databases/$(database)/documents/admin_vault_proof/vault).data.proofDigest;
+    }
+
+    function isValidWalletSelfAdjustment(incoming, existing) {
+      return (!('walletBalance' in incoming) || !('walletBalance' in existing) || incoming.walletBalance <= existing.walletBalance + 16500)
+        && (!('totalEarnings' in incoming) || !('totalEarnings' in existing) || incoming.totalEarnings <= existing.totalEarnings + 16500)
+        && (!('swisEarnings' in incoming) || !('swisEarnings' in existing) || incoming.swisEarnings <= existing.swisEarnings + 16500)
+        && (!('twisEarnings' in incoming) || !('twisEarnings' in existing) || incoming.twisEarnings <= existing.twisEarnings + 150);
     }
 
     // 1. Member validation matching Member entity
@@ -63,6 +82,7 @@ service cloud.firestore {
         && isValidOptionalNumber(data, 'referralsCount', 0, 1000000)
         && isValidOptionalString(data, 'googleVerifiedEmail', 200)
         && isValidOptionalString(data, 'googleVerifiedAt', 64)
+        && isValidOptionalString(data, 'ownerUid', 128)
         && isValidOptionalString(data, 'username', 64)
         && isValidOptionalString(data, 'usernameLower', 64)
         && isValidOptionalBool(data, 'mustUpdatePassword')
@@ -72,10 +92,45 @@ service cloud.firestore {
         && isValidOptionalBool(data, 'isActive');
     }
 
+    function isValidMemberPrivateProfile(data) {
+      return data.keys().hasAll(['accId', 'walletBalance', 'totalEarnings', 'updatedAt'])
+        && data.keys().hasOnly(['accId', 'ownerUid', 'mobile', 'whatsapp', 'email', 'utrNumber', 'paymentScreenshotUrl', 'payoutDetails', 'walletBalance', 'totalEarnings', 'swisEarnings', 'twisEarnings', 'updatedAt'])
+        && data.accId is string && data.accId.size() >= 3 && data.accId.size() <= 64
+        && data.walletBalance is number && data.walletBalance >= 0 && data.walletBalance <= 10000000
+        && data.totalEarnings is number && data.totalEarnings >= 0 && data.totalEarnings <= 10000000
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && isValidOptionalString(data, 'ownerUid', 128)
+        && isValidOptionalString(data, 'mobile', 24)
+        && isValidOptionalString(data, 'whatsapp', 24)
+        && isValidOptionalString(data, 'email', 200)
+        && isValidOptionalString(data, 'utrNumber', 64)
+        && isValidOptionalString(data, 'paymentScreenshotUrl', 850000)
+        && isValidOptionalNumber(data, 'swisEarnings', 0, 10000000)
+        && isValidOptionalNumber(data, 'twisEarnings', 0, 10000000)
+        && (!('payoutDetails' in data) || data.payoutDetails == null || data.payoutDetails is map);
+    }
+
     function isValidMemberUpdate(incoming, existing) {
       return isValidMember(incoming)
         && incoming.accId == existing.accId
-        && (!('createdAt' in existing) || existing.createdAt == null || incoming.createdAt == existing.createdAt);
+        && (!('createdAt' in existing) || existing.createdAt == null || incoming.createdAt == existing.createdAt)
+        && (
+          isVerifiedAdmin()
+          || (
+            isSignedIn()
+            && (!('role' in existing) || !('role' in incoming) || incoming.role == existing.role)
+            && incoming.status == existing.status
+            && incoming.plan == existing.plan
+            && (!('realAppLinkApproved' in incoming) || !('realAppLinkApproved' in existing) || incoming.realAppLinkApproved == existing.realAppLinkApproved)
+            && (!('realAppLink' in incoming) || !('realAppLink' in existing) || incoming.realAppLink == existing.realAppLink)
+            && isValidWalletSelfAdjustment(incoming, existing)
+            && (
+              (('ownerUid' in existing) && existing.ownerUid is string && existing.ownerUid.size() > 0 && existing.ownerUid == request.auth.uid && (!('ownerUid' in incoming) || incoming.ownerUid == existing.ownerUid))
+              || (!('ownerUid' in existing) || existing.ownerUid == null || existing.ownerUid == '')
+              || (incoming.diff(existing).affectedKeys().hasOnly(['referralsCount', 'walletBalance', 'totalEarnings', 'twisEarnings']))
+            )
+          )
+        );
     }
 
     // 2. RechargeTransaction validation (Append-only)
@@ -378,6 +433,14 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isValidAdminOperator(data) {
+      return data.keys().hasAll(['uid', 'proofDigest', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'proofDigest', 'grantedAt'])
+        && data.uid is string && data.uid.size() >= 6 && data.uid.size() <= 128
+        && data.proofDigest is string && data.proofDigest.size() == 64 && data.proofDigest.matches('^[0-9a-f]{64}$')
+        && data.grantedAt is string && data.grantedAt.size() <= 64;
+    }
+
     // ===============================================================
     // COLLECTION RULES (DELETE PERMANENTLY LOCKED TO FALSE)
     // ===============================================================
@@ -385,15 +448,70 @@ service cloud.firestore {
     match /members/{memberId} {
       allow get: if isValidId(memberId);
       allow list: if true;
-      allow create: if isValidId(memberId) && isValidMember(request.resource.data);
+      allow create: if isValidId(memberId)
+        && isValidMember(request.resource.data)
+        && request.resource.data.accId == memberId
+        && (
+          isVerifiedAdmin()
+          || (
+            (!('role' in request.resource.data) || request.resource.data.role == 'member')
+            && (
+              (request.resource.data.plan == 'GAMING' && request.resource.data.status == 'verified')
+              || (request.resource.data.plan in ['SWIS', 'TWIS', 'COMBO'] && request.resource.data.status == 'pending')
+            )
+            && (!('realAppLinkApproved' in request.resource.data) || request.resource.data.realAppLinkApproved == false || request.resource.data.realAppLinkApproved == null)
+            && (!('walletBalance' in request.resource.data) || request.resource.data.walletBalance == 0)
+            && (!('totalEarnings' in request.resource.data) || request.resource.data.totalEarnings == 0)
+            && (!('swisEarnings' in request.resource.data) || request.resource.data.swisEarnings == 0)
+            && (!('twisEarnings' in request.resource.data) || request.resource.data.twisEarnings == 0)
+            && (
+              !('ownerUid' in request.resource.data)
+              || request.resource.data.ownerUid == null
+              || request.resource.data.ownerUid == ''
+              || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid)
+            )
+          )
+        );
       allow update: if isValidId(memberId) && isValidMemberUpdate(request.resource.data, resource.data);
       allow delete: if false;
+
+      match /private/{docId} {
+        allow get, list: if isValidId(memberId)
+          && docId == 'profile'
+          && (isVerifiedAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid));
+        allow create: if isValidId(memberId)
+          && docId == 'profile'
+          && exists(/databases/$(database)/documents/members/$(memberId))
+          && isValidMemberPrivateProfile(request.resource.data)
+          && request.resource.data.accId == memberId
+          && (
+            isVerifiedAdmin()
+            || (isSignedIn() && request.resource.data.ownerUid == request.auth.uid)
+          );
+        allow update: if isValidId(memberId)
+          && docId == 'profile'
+          && exists(/databases/$(database)/documents/members/$(memberId))
+          && isValidMemberPrivateProfile(request.resource.data)
+          && request.resource.data.accId == resource.data.accId
+          && (
+            isVerifiedAdmin()
+            || (
+              isSignedIn()
+              && isValidWalletSelfAdjustment(request.resource.data, resource.data)
+              && (
+                (('ownerUid' in resource.data) && resource.data.ownerUid is string && resource.data.ownerUid.size() > 0 && resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == resource.data.ownerUid)
+                || ((!('ownerUid' in resource.data) || resource.data.ownerUid == null || resource.data.ownerUid == '') && request.resource.data.ownerUid == request.auth.uid)
+              )
+            )
+          );
+        allow delete: if false;
+      }
     }
 
     match /transactions/{transactionId} {
       allow get: if isValidId(transactionId);
       allow list: if true;
-      allow create: if isValidId(transactionId) && isValidTransaction(request.resource.data);
+      allow create: if isValidId(transactionId) && isSignedIn() && isValidTransaction(request.resource.data);
       allow update: if false;
       allow delete: if false;
     }
@@ -401,7 +519,7 @@ service cloud.firestore {
     match /referrals/{referralId} {
       allow get: if isValidId(referralId);
       allow list: if true;
-      allow create: if isValidId(referralId) && isValidReferral(request.resource.data);
+      allow create: if isValidId(referralId) && isSignedIn() && isValidReferral(request.resource.data);
       allow update: if false;
       allow delete: if false;
     }
@@ -409,8 +527,11 @@ service cloud.firestore {
     match /withdrawals/{withdrawalId} {
       allow get: if isValidId(withdrawalId);
       allow list: if true;
-      allow create: if isValidId(withdrawalId) && isValidWithdrawal(request.resource.data);
+      allow create: if isValidId(withdrawalId)
+        && isValidWithdrawal(request.resource.data)
+        && (isVerifiedAdmin() || (isSignedIn() && request.resource.data.status == 'pending'));
       allow update: if isValidId(withdrawalId)
+        && isVerifiedAdmin()
         && isValidWithdrawal(request.resource.data)
         && request.resource.data.id == resource.data.id
         && request.resource.data.accId == resource.data.accId
@@ -422,8 +543,14 @@ service cloud.firestore {
     match /passbook_entries/{entryId} {
       allow get: if isValidId(entryId);
       allow list: if true;
-      allow create: if isValidId(entryId) && isValidPassbookEntry(request.resource.data);
+      allow create: if isValidId(entryId)
+        && isValidPassbookEntry(request.resource.data)
+        && (
+          isVerifiedAdmin()
+          || (isSignedIn() && (!('category' in request.resource.data) || request.resource.data.category in ['RECHARGE_COMMISSION', 'REFERRAL_BONUS', 'WITHDRAWAL']))
+        );
       allow update: if isValidId(entryId)
+        && isVerifiedAdmin()
         && isValidPassbookEntry(request.resource.data)
         && request.resource.data.id == resource.data.id
         && request.resource.data.accId == resource.data.accId
@@ -435,7 +562,9 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if true;
-      allow create, update: if isValidId(settingId) && isValidSiteConfig(request.resource.data);
+      allow create, update: if isValidId(settingId)
+        && isValidSiteConfig(request.resource.data)
+        && isVerifiedAdmin();
       allow delete: if false;
     }
 
@@ -563,6 +692,19 @@ service cloud.firestore {
         && docId == 'vault'
         && isValidAdminVaultPublic(request.resource.data)
         && getAfter(/databases/$(database)/documents/admin_vault_proof/vault).data.updatedNonce == request.resource.data.syncNonce;
+      allow delete: if false;
+    }
+
+    match /admin_operators/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidAdminOperator(request.resource.data)
+        && request.resource.data.uid == uid
+        && exists(/databases/$(database)/documents/admin_vault_proof/vault)
+        && get(/databases/$(database)/documents/admin_vault_proof/vault).data.proofDigest == request.resource.data.proofDigest;
       allow delete: if false;
     }
 

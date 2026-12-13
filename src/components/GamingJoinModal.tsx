@@ -31,6 +31,7 @@ import { ClubService } from '../services/clubService';
 import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
 import { AccLogo } from '../assets/logo';
 import { ForgotCredentialsModal } from './ForgotCredentialsModal';
+import { ensureMemberFirebaseAuth } from '../utils/firebaseAuthLink';
 
 interface GamingJoinModalProps {
   isOpen: boolean;
@@ -164,7 +165,14 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
         ? existingMembers.find((m) => m.accId.toUpperCase() === cleanSponsor)
         : undefined;
 
-      const newAccId = generateAccId(cleanName, 'GAMING', existingMembers);
+      const initialAccId = generateAccId(cleanName, 'GAMING', existingMembers);
+      const newAccId = await FirestoreService.findAvailableAccId(initialAccId, (takenIds) =>
+        generateAccId(cleanName, 'GAMING', [
+          ...existingMembers,
+          ...takenIds.map((id) => ({ accId: id } as Member)),
+        ])
+      );
+      const authLink = await ensureMemberFirebaseAuth(newAccId, cleanPass);
       const nowIso = new Date().toISOString();
       const todayDate = nowIso.split('T')[0];
       const hashedPassword = await hashPassword(cleanPass);
@@ -172,6 +180,7 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
       const newGamingMember: Member = {
         id: `mem-${Date.now()}`,
         accId: newAccId,
+        ...(authLink.uid ? { ownerUid: authLink.uid } : {}),
         username: finalUsername,
         usernameLower: finalUsername,
         fullName: cleanName,
@@ -321,13 +330,22 @@ export const GamingJoinModal: React.FC<GamingJoinModalProps> = ({
         }
       }
 
-      const sessionId = StorageService.createSessionForUser(member);
-      member.activeSessionId = sessionId;
-      StorageService.setCurrentUser(member);
-      StorageService.syncUnsyncedLocalMembersToCloud().catch(() => {});
-      ClubService.getOrCreatePlayerProfile(member).catch(() => {});
+      let activeMember: Member = member;
+      const authLink = await ensureMemberFirebaseAuth(activeMember.accId, loginPassword.trim());
+      if (authLink.uid && activeMember.ownerUid !== authLink.uid) {
+        const uidUpdated = StorageService.updateMember(activeMember.accId, { ownerUid: authLink.uid });
+        activeMember = uidUpdated || { ...activeMember, ownerUid: authLink.uid };
+        await FirestoreService.updateMember(activeMember.accId, { ownerUid: authLink.uid }, activeMember).catch(() => {});
+      }
+      activeMember = await FirestoreService.mergeMemberWithPrivateProfile(activeMember).catch(() => activeMember);
 
-      onAuthSuccess(member);
+      const sessionId = StorageService.createSessionForUser(activeMember);
+      activeMember.activeSessionId = sessionId;
+      StorageService.setCurrentUser(activeMember);
+      StorageService.syncUnsyncedLocalMembersToCloud().catch(() => {});
+      ClubService.getOrCreatePlayerProfile(activeMember).catch(() => {});
+
+      onAuthSuccess(activeMember);
     } catch (err) {
       console.error('Gaming login error:', err);
       setErrorMsg('लॉगिन करने में समस्या आई। कृपया पुनः प्रयास करें।');

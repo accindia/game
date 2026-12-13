@@ -155,79 +155,58 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
 
   return (
     <div 
-      className="relative z-40 shrink-0 w-full select-none shadow-[0_-6px_26px_rgba(15,7,40,0.35)] border-t border-violet-300/30 bg-gradient-to-r from-[#16083b] via-[#2e1065] to-[#172554] backdrop-blur-md"
+      className="relative z-40 shrink-0 w-full select-none shadow-[0_-4px_20px_rgba(15,7,40,0.28)] border-t border-violet-300/30 bg-[#16083b]"
     >
       {/* 1. COMPACT SINGLE-LINE LIVE NEWS TICKER */}
-      <div className="bg-[#0b041f]/95 text-white px-2 sm:px-3 py-0.5 text-[10px] sm:text-xs flex items-center justify-between gap-2 border-b border-violet-400/20 w-full">
+      <div className="bg-[#0b041f] text-white px-2 sm:px-3 py-0.5 text-[10px] sm:text-[11px] flex items-center justify-between gap-2 border-b border-violet-400/20 w-full">
         {/* LIVE NEWS Badge */}
-        <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white font-black text-[10px] sm:text-[11px] tracking-wider uppercase shrink-0 shadow-[0_2px_8px_rgba(225,29,72,0.5)] border border-red-400/40 select-none">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-yellow-300"></span>
-          </span>
-          <span className="flex items-center gap-1">
-            <Megaphone className="w-3 h-3 text-yellow-300 shrink-0" />
-            <span>LIVE NEWS</span>
-          </span>
+        <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white font-black text-[9.5px] sm:text-[10px] tracking-wider uppercase shrink-0 select-none">
+          <Megaphone className="w-3 h-3 text-yellow-200 shrink-0" />
+          <span>LIVE NEWS</span>
         </div>
 
         {/* Continuous Full-Width Crystal Clear Announcement Marquee */}
-        <div className="overflow-hidden whitespace-nowrap text-[11px] sm:text-xs text-yellow-300 font-bold tracking-tight min-w-0 flex-1 relative flex items-center">
-          <div className="inline-block animate-marquee hover:[animation-play-state:paused] cursor-default drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]">
+        <div className="overflow-hidden whitespace-nowrap text-[10.5px] sm:text-xs text-yellow-300 font-semibold tracking-tight min-w-0 flex-1 relative flex items-center">
+          <div className="inline-block animate-marquee hover:[animation-play-state:paused] cursor-default">
             <span className="inline-block px-4">
               {currentUser ? (
                 <>
-                  📢 नमस्ते <strong className="text-white underline">{currentUser.fullName} ({currentUser.accId})</strong> · 💰 वॉलेट बैलेंस: <strong className="text-emerald-400 font-mono">₹{currentUser.walletBalance?.toFixed(2) || '0.00'}</strong> · ⚡ <span className="text-yellow-400">SWIS:</span> मोबाइल व DTH रिचार्ज पर <strong className="text-white">3.30% फिक्स कमीशन</strong> तुरंत वॉलेट में जमा · 👥 <span className="text-yellow-400">TWIS:</span> प्रत्येक डायरेक्ट रेफरल पर <strong className="text-emerald-400 font-mono">₹150</strong> तुरंत पेआउट बैंक/UPI में ट्रांसफर · 💳 माता-पिता का UPI व बैंक अकाउंट 100% मान्य · 🆔 डिजिटल ID कार्ड डाउनलोड करें · 📱 ऑफिशियल Real Android APK डाउनलोड करें · 24x7 सपोर्ट उपलब्ध!
+                  📢 नमस्ते <strong className="text-white underline">{currentUser.fullName} ({currentUser.accId})</strong> · 💰 वॉलेट बैलेंस: <strong className="text-emerald-400 font-mono tabular-nums">₹{currentUser.walletBalance?.toFixed(2) || '0.00'}</strong> · ⚡ <span className="text-yellow-400">SWIS:</span> मोबाइल व DTH रिचार्ज पर <strong className="text-white">3.30% फिक्स कमीशन</strong> तुरंत वॉलेट में जमा · 👥 <span className="text-yellow-400">TWIS:</span> प्रत्येक डायरेक्ट रेफरल पर <strong className="text-emerald-400 font-mono">₹150</strong> तुरंत पेआउट बैंक/UPI में ट्रांसफर · 24x7 सपोर्ट उपलब्ध!
                 </>
               ) : referralSponsor ? (
                 <>
-                  📢 आप अधिकृत स्पॉन्सर <strong className="text-white underline">{referralSponsor.fullName} ({referralSponsor.accId})</strong> के इनविटेशन लिंक से जुड़े हैं · 🚀 <strong className="text-white">₹{siteConfig.activationFee || 249}</strong> में लाइफटाइम डिजिटल ID एक्टिवेट करें · ⚡ <span className="text-yellow-400">SWIS:</span> 3.30% रिचार्ज कमीशन तुरंत वॉलेट में · 👥 <span className="text-yellow-400">TWIS:</span> ₹150 डायरेक्ट पेआउट बैंक/UPI में ट्रांसफर · 💳 माता-पिता का UPI/बैंक खाता 100% मान्य · 📱 ऑफिशियल Real APK डाउनलोड करें!
+                  📢 आप अधिकृत स्पॉन्सर <strong className="text-white underline">{referralSponsor.fullName} ({referralSponsor.accId})</strong> के इनविटेशन लिंक से जुड़े हैं · 🚀 <strong className="text-white">₹{siteConfig.activationFee || 249}</strong> में लाइफटाइम डिजिटल ID एक्टिवेट करें · ⚡ SWIS: 3.30% रिचार्ज कमीशन · 👥 TWIS: ₹150 डायरेक्ट पेआउट!
                 </>
               ) : (
                 <>
                   {siteConfig.announcementMarquee ? (
-                    <span>📢 {siteConfig.announcementMarquee} · ⚡ SWIS: 3.30% फिक्स रिचार्ज कमीशन तुरंत वॉलेट में जमा · 👥 TWIS: ₹150 डायरेक्ट पेआउट बैंक/UPI में ट्रांसफर · 💳 माता-पिता का UPI/बैंक खाता 100% मान्य · 🆔 लाइफटाइम डिजिटल ID कार्ड · 📱 ऑफिशियल Real Android APK डाउनलोड करें · 24x7 हेल्पलाइन सपोर्ट!</span>
+                    <span>📢 {siteConfig.announcementMarquee} · ⚡ SWIS: 3.30% रिचार्ज कमीशन · 👥 TWIS: ₹150 डायरेक्ट पेआउट · 24x7 हेल्पलाइन सपोर्ट!</span>
                   ) : (
-                    <span>📢 <strong className="text-white">ACC ऑफिशियल लाइव सूचना:</strong> ⚡ <span className="text-yellow-400">SWIS:</span> मोबाइल व DTH रिचार्ज पर <strong className="text-white">3.30% फिक्स कमीशन</strong> तुरंत वॉलेट में जमा • 👥 <span className="text-yellow-400">TWIS:</span> प्रत्येक डायरेक्ट रेफरल पर <strong className="text-emerald-400 font-mono">₹150</strong> तुरंत पेआउट बैंक/UPI में ट्रांसफर • 💳 माता-पिता का UPI व बैंक खाता 100% मान्य • 🆔 लाइफटाइम डिजिटल ID कार्ड तुरंत एक्टिवेट करें • 📱 ऑफिशियल Real Android APK उपलब्ध • 24x7 हेल्पलाइन व WhatsApp सहायता उपलब्ध!</span>
+                    <span>📢 <strong className="text-white">ACC GAMING INDIA:</strong> 🎙️ लाइव वॉइस रूम्स • 🕵️ Who&apos;s the Spy • 🚀 Space Werewolf • 🎲 Ludo • 🎯 Lucky Bingo • 🎤 Mic Grab • 🆓 फ्री गेमिंग रजिस्ट्रेशन (₹0) • 💼 SWIS (3.30%) या TWIS (₹150) के लिए असली प्लेटफॉर्म <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!</span>
                   )}
-                </>
-              )}
-            </span>
-            <span className="inline-block px-4">
-              {currentUser ? (
-                <>
-                  📢 <strong className="text-white">ACC GAMING INDIA:</strong> नमस्ते <strong className="text-emerald-300 underline">{currentUser.fullName} ({currentUser.accId})</strong> · 🎙️ लाइव वॉइस रूम व 9+ पार्टी गेम्स (Who&apos;s the Spy, Space Werewolf, Ludo, Bingo, Mic Grab) सक्रिय · 💼 SWIS / TWIS के लिए <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!
-                </>
-              ) : referralSponsor ? (
-                <>
-                  📢 <strong className="text-white">ACC GAMING INDIA:</strong> स्पॉन्सर <strong className="text-white underline">{referralSponsor.fullName} ({referralSponsor.accId})</strong> के साथ फ्री गेमिंग जॉइन करें (₹0 Free) · 🎙️ लाइव वॉइस रूम्स व पार्टी गेम्स · 💼 SWIS/TWIS जॉइन करने के लिए <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!
-                </>
-              ) : (
-                <>
-                  📢 <strong className="text-white">ACC GAMING INDIA:</strong> 🎙️ लाइव वॉइस रूम्स • 🕵️ Who&apos;s the Spy • 🚀 Space Werewolf • 🎲 Ludo • 🎯 Lucky Bingo • 🎤 Mic Grab • 🆓 फ्री गेमिंग रजिस्ट्रेशन (₹0) • 💼 SWIS (3.30%) या TWIS (₹150) के लिए असली प्लेटफॉर्म <strong className="text-amber-300">accindia.github.io</strong> पर जाएं!
                 </>
               )}
             </span>
           </div>
         </div>
 
-        {/* Right Corner: Always Visible Official Telegram Helpdesk Button & Toggle */}
+        {/* Right Corner: Telegram Helpdesk Button & Toggle */}
         <div className="flex items-center gap-1.5 shrink-0">
           <a
             href={siteConfig.telegramLink || 'https://t.me/NEWUSERHELPLINE'}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-black text-[10px] sm:text-[11px] shadow-sm transition active:scale-95 border border-sky-300/40"
+            className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] transition shrink-0"
             title="24x7 ऑफिशियल Telegram सहायता केंद्र (@NEWUSERHELPLINE)"
           >
             <Send className="w-3 h-3 text-white shrink-0" />
-            <span className="hidden xs:inline font-bold">Telegram</span>
+            <span className="hidden xs:inline">Telegram</span>
           </a>
 
-          {/* Minimal Expand/Collapse Toggle on Right */}
           <button
+            type="button"
             onClick={() => setIsExpanded(!isExpanded)}
-            className="text-slate-300 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded-md transition flex items-center justify-center text-[10px] cursor-pointer shadow-xs active:translate-y-0.5 shrink-0 border border-white/10"
+            className="text-slate-300 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded-md transition flex items-center justify-center text-[10px] cursor-pointer shrink-0"
             title={isExpanded ? 'बार छोटा करें' : 'बार खोलें'}
           >
             {isExpanded ? (
@@ -238,23 +217,18 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
             ) : (
               <span className="flex items-center gap-1 font-bold text-yellow-300">
                 <ChevronUp className="w-3.5 h-3.5" />
-                <span className="text-[9.5px]">मेनू खोलें</span>
+                <span className="text-[9.5px]">मेनू</span>
               </span>
             )}
           </button>
         </div>
       </div>
 
-      {/* ------------------------------------------------------------- */}
-      {/* 2. Main 5 Distinct 3D Action Buttons Grid (Zero Text Cutoff)  */}
-      {/* ------------------------------------------------------------- */}
+      {/* 2. Main 5 Distinct Action Buttons Grid */}
       {isExpanded && (
-        <div className="px-1 sm:px-2 py-0.5 max-w-2xl mx-auto">
-          {/* ========================================================= */}
-          {/* CATEGORY 1: LOGGED IN USER (5 SEPARATE 3D BUTTONS)        */}
-          {/* ========================================================= */}
+        <div className="px-1.5 sm:px-3 py-1 max-w-3xl mx-auto">
           {currentUser && (
-            <div className="grid grid-cols-5 gap-0.5 sm:gap-1 text-center">
+            <div className="grid grid-cols-5 gap-1 text-center">
               <Nav3DButton
                 icon={<LayoutDashboard className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
                 label="डैशबोर्ड"
@@ -277,7 +251,7 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
               />
 
               <Nav3DButton
-                icon={<Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-pulse" />}
+                icon={<Users className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
                 label="रेफर & कमाएं"
                 subLabel="₹150 पेआउट"
                 isActive={activeWindow === 'refer'}
@@ -310,9 +284,8 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
             </div>
           )}
 
-          {/* CATEGORY 2 & 3: VISITOR (5 CLEAR GAMING + VOICE ROOM + SWIS/TWIS REDIRECT BUTTONS) */}
           {!currentUser && (
-            <div className="grid grid-cols-5 gap-0.5 sm:gap-1 text-center">
+            <div className="grid grid-cols-5 gap-1 text-center">
               <Nav3DButton
                 icon={<Home className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
                 label="होम (गेम्स)"
@@ -325,7 +298,7 @@ export const LockedFooterBar: React.FC<LockedFooterBarProps> = ({
               />
 
               <Nav3DButton
-                icon={<Gamepad2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-pulse" />}
+                icon={<Gamepad2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
                 label="फ्री जॉइन"
                 subLabel="₹0 Gaming"
                 isActive={activeWindow === 'register'}

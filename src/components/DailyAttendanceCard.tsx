@@ -150,7 +150,7 @@ export const DailyAttendanceCard: React.FC<DailyAttendanceCardProps> = ({
                       done
                         ? 'bg-emerald-500 border-emerald-300 text-white'
                         : isToday
-                        ? 'bg-amber-400 border-yellow-200 text-slate-950 animate-pulse'
+                        ? 'bg-amber-400 border-yellow-200 text-slate-950 ring-2 ring-amber-300/60'
                         : 'bg-white/10 border-white/20 text-slate-300'
                     }`}
                     title={`दिन ${item.day}: +${item.coins} 🪙`}
@@ -390,7 +390,7 @@ export const DailyAttendanceCard: React.FC<DailyAttendanceCardProps> = ({
                       <CheckCircle2 className="w-4 h-4" />
                     </div>
                   ) : isTodayTarget ? (
-                    <div className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center mx-auto font-black text-xs animate-pulse shadow-xs">
+                    <div className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center mx-auto font-black text-xs ring-2 ring-amber-300 shadow-xs">
                       आज
                     </div>
                   ) : (

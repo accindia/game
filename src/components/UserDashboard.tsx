@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
-import { auth } from '../services/firebase';
 import { getAppBaseUrl } from '../utils/appUrl';
 import {
   Smartphone,
@@ -249,43 +247,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   // 3.30% Recharge Commission Guide Modal State
   const [showRechargeGuideModal, setShowRechargeGuideModal] = useState(false);
   const [rechargeCalcAmount, setRechargeCalcAmount] = useState<number>(299);
-  const [isGoogleVerifying, setIsGoogleVerifying] = useState(false);
-
-  const handleGoogleVerify2FA = async () => {
-    if (isGoogleVerifying) return;
-    setIsGoogleVerifying(true);
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const result = await signInWithPopup(auth, provider);
-      const verifiedEmail = (result.user?.email || '').trim().toLowerCase();
-      if (!verifiedEmail) {
-        showToast('Google खाते से ईमेल प्राप्त नहीं हो सका।', 'warning');
-        return;
-      }
-      const nowIso = new Date().toISOString();
-      const updates: Partial<Member> = {
-        googleVerifiedEmail: verifiedEmail,
-        googleVerifiedAt: nowIso,
-      };
-      const updated = StorageService.updateMember(currentUser.accId, updates);
-      await FirestoreService.updateMember(currentUser.accId, updates).catch(() => {});
-      if (updated) onUpdateUser(updated);
-      else onUpdateUser({ ...currentUser, ...updates });
-      showToast(`✓ Google 2FA सत्यापन पूर्ण (${verifiedEmail})!`, 'success');
-    } catch (err: unknown) {
-      const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: string }).code) : '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        showToast('Google सत्यापन पॉपअप बंद किया गया।', 'info');
-      } else if (code === 'auth/unauthorized-domain') {
-        showToast('इस डोमेन के लिए Google 2FA सक्षम नहीं है। पासवर्ड व सुरक्षा प्रश्न सक्रिय हैं।', 'warning');
-      } else {
-        showToast('Google साइन-इन सत्यापन अभी उपलब्ध नहीं है या पॉपअप ब्लॉक है।', 'warning');
-      }
-    } finally {
-      setIsGoogleVerifying(false);
-    }
-  };
 
   // Daily Self Work Manual Modal State
   const [showDailyWorkManualModal, setShowDailyWorkManualModal] = useState(false);
@@ -1109,9 +1070,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
   // =========================================================================
   if (currentUser.status === 'pending') {
     return (
-      <div className="max-w-4xl mx-auto space-y-6 animate-fadeIn py-2">
+      <div className="flex-1 min-h-0 overflow-y-auto w-full px-1 sm:px-2 py-2">
+      <div className="max-w-4xl mx-auto space-y-5 animate-fadeIn pb-6">
         {/* Main Status Header */}
-        <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-600 text-white rounded-2xl p-6 sm:p-8 shadow-lg relative overflow-hidden">
+        <div className="bg-gradient-to-r from-amber-600 via-amber-500 to-orange-500 text-white rounded-2xl p-5 sm:p-7 shadow-md relative overflow-hidden">
           <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
             <div className="flex items-center gap-4">
               <div className="relative shrink-0">
@@ -1135,20 +1097,21 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                 </label>
               </div>
               <div>
-                <span className="text-[11px] font-black uppercase tracking-widest bg-amber-950/40 text-amber-200 px-3 py-1 rounded-full border border-amber-300/30 inline-block mb-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-100 block mb-1">
                   सुरक्षा लॉक • सत्यापन प्रक्रियाधीन
                 </span>
                 <h2 className="text-xl sm:text-2xl font-black font-display text-white">
                   नमस्ते, {currentUser.fullName}
                 </h2>
                 <div className="flex items-center gap-2 mt-1">
-                  <span className="text-xs text-amber-100">आपकी यूनिक 🆔:</span>
-                  <span className="font-mono-acc font-black text-white text-sm bg-black/30 px-2.5 py-0.5 rounded border border-white/30">
+                  <span className="text-xs text-amber-100">आपकी यूनिक ID:</span>
+                  <span className="font-mono-acc font-black text-white text-sm bg-black/25 px-2.5 py-0.5 rounded border border-white/25">
                     {currentUser.accId}
                   </span>
                   <button
+                    type="button"
                     onClick={handleCopyId}
-                    className="text-amber-200 hover:text-white p-1 transition"
+                    className="text-amber-200 hover:text-white p-1 transition cursor-pointer"
                     title="Copy Member ID"
                   >
                     {copiedId ? <CheckCircle2 className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
@@ -1159,21 +1122,22 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 
             <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
               <button
+                type="button"
                 onClick={handleCheckStatus}
                 disabled={isCheckingStatus}
-                className="px-4 py-2.5 bg-white hover:bg-slate-50 text-amber-900 font-bold text-xs rounded-lg shadow-md flex items-center justify-center gap-2 transition disabled:opacity-75 cursor-pointer"
+                className="px-4 py-2.5 bg-white hover:bg-slate-50 text-amber-900 font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-2 transition disabled:opacity-75 cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className={`w-4 h-4 ${isCheckingStatus ? 'animate-spin text-amber-700' : ''}`} />
-                <span>{isCheckingStatus ? 'जांच हो रही है...' : '🔄 स्थिति चेक करें'}</span>
+                <span>{isCheckingStatus ? 'जांच हो रही है...' : 'स्थिति चेक करें'}</span>
               </button>
               {onNavigateToClub && (
                 <button
                   type="button"
                   onClick={onNavigateToClub}
-                  className="px-4 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white font-black text-xs rounded-lg shadow-md flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  className="px-4 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <Gamepad2 className="w-4 h-4 text-yellow-300" />
-                  <span>🎮 WePlay पार्टी व गेम्स खोलें</span>
+                  <span>पार्टी व गेम्स खोलें</span>
                 </button>
               )}
             </div>
@@ -1188,7 +1152,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
         )}
 
         {/* 4-Step Verification Timeline */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-xs space-y-4">
+        <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
           <h3 className="text-sm font-black text-slate-900 flex items-center gap-2 border-b border-gray-100 pb-3">
             <ShieldCheck className="w-4 h-4 text-[#2874f0]" />
             <span>खाता सक्रियता व सत्यापन प्रगति (Account Verification Flow)</span>
@@ -1211,7 +1175,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
               <p className="text-[11px] text-slate-600">UTR: {currentUser.utrNumber}</p>
             </div>
 
-            <div className="p-3.5 bg-amber-50 border-2 border-amber-400 rounded-xl space-y-1 shadow-xs animate-pulse">
+            <div className="p-3.5 bg-amber-50 border-2 border-amber-400 rounded-xl space-y-1 shadow-xs">
               <div className="flex items-center gap-1.5 text-amber-800 font-black text-xs">
                 <Clock className="w-4 h-4 shrink-0" />
                 <span>चरण 3: एडमिन सत्यापन</span>
@@ -1355,6 +1319,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
           />
         )}
       </div>
+      </div>
     );
   }
 
@@ -1363,17 +1328,18 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
   // =========================================================================
   if (currentUser.status === 'rejected') {
     return (
-      <div className="max-w-2xl mx-auto space-y-6 animate-fadeIn py-6">
-        <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
-          <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 mx-auto flex items-center justify-center border-2 border-red-300">
+      <div className="flex-1 min-h-0 overflow-y-auto w-full px-2 py-4">
+      <div className="max-w-2xl mx-auto space-y-6 animate-fadeIn py-2">
+        <div className="bg-red-50 border border-red-300 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
+          <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 mx-auto flex items-center justify-center border border-red-300">
             <AlertCircle className="w-8 h-8" />
           </div>
 
           <div>
-            <span className="text-xs font-bold text-red-700 uppercase tracking-widest bg-red-100 px-3 py-1 rounded-full">
+            <span className="text-xs font-bold text-red-700 uppercase tracking-wider block">
               सत्यापन अस्वीकृत (Verification Rejected)
             </span>
-            <h2 className="text-xl font-black font-display text-slate-900 mt-2">
+            <h2 className="text-xl font-black font-display text-slate-900 mt-1.5">
               आपके आवेदन को अस्वीकृत किया गया है
             </h2>
           </div>
@@ -1402,6 +1368,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
           </a>
         </div>
       </div>
+      </div>
     );
   }
 
@@ -1410,89 +1377,72 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
   // Only accessible when status === 'verified'
   // =========================================================================
   return (
-    <div className="max-w-6xl w-full mx-auto flex-1 min-h-0 flex flex-col gap-1.5 sm:gap-2 animate-fadeIn overflow-hidden">
-      {/* Unified Symmetric 8-Tile Post-Login Command Grid (Identical 2x4 on Mobile, 1x8 on Desktop) */}
-      <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200 p-1.5 sm:p-2 shadow-sm shrink-0">
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 sm:gap-1.5">
+    <div className="max-w-7xl w-full mx-auto flex-1 min-h-0 flex flex-col gap-2 animate-fadeIn overflow-hidden">
+      {/* Clean Workspace Switcher + Single-Line Utility Actions Bar */}
+      <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200 px-2.5 sm:px-3 py-2 shadow-xs shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2">
+        {/* Primary Segmented Mode Switcher */}
+        <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl w-full md:w-auto md:min-w-[420px]">
           <button
             type="button"
             onClick={() => setDashboardMode('weplay')}
-            className={`py-1.5 px-1 rounded-xl text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0 ${
+            className={`py-1.5 px-2.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
               dashboardMode === 'weplay'
-                ? 'bg-gradient-to-r from-violet-600 via-fuchsia-600 to-indigo-600 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-950'
             }`}
           >
             <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">क्लब & गेम्स</span>
+            <span>क्लब &amp; गेम्स</span>
           </button>
 
           <button
             type="button"
             onClick={() => setDashboardMode('moments')}
-            className={`py-1.5 px-1 rounded-xl text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0 ${
+            className={`py-1.5 px-2.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
               dashboardMode === 'moments'
-                ? 'bg-gradient-to-r from-sky-600 to-blue-700 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-950'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">मोमेंट्स</span>
+            <span>मोमेंट्स</span>
           </button>
 
           <button
             type="button"
             onClick={() => setDashboardMode('earning')}
-            className={`py-1.5 px-1 rounded-xl text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0 ${
+            className={`py-1.5 px-2.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap tabular-nums ${
               dashboardMode === 'earning'
-                ? 'bg-gradient-to-r from-[#2874f0] to-indigo-700 text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                ? 'bg-[#2874f0] text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-950'
             }`}
           >
             <Briefcase className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">₹{(Number(currentUser.walletBalance) || 0).toFixed(0)} हब</span>
+            <span>₹{(Number(currentUser.walletBalance) || 0).toFixed(0)} हब</span>
           </button>
+        </div>
 
+        {/* Single-Line Utility Actions Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
           <button
             type="button"
             onClick={() => {
               setDashboardMode('earning');
               handleSelectTab('profile', false);
             }}
-            className="py-1.5 px-1 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Edit3 className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">प्रोफाइल</span>
+            <Edit3 className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+            <span>प्रोफाइल</span>
           </button>
 
           <button
             type="button"
             onClick={() => (onNavigateToChat ? onNavigateToChat() : handleSelectTab('support_chat'))}
-            className="py-1.5 px-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Users className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">फ्रेंड्स/चैट</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => (onOpenBgCustomizer ? onOpenBgCustomizer() : setDashboardMode('earning'))}
-            className="py-1.5 px-1 rounded-xl bg-fuchsia-50 hover:bg-fuchsia-100 text-fuchsia-700 border border-fuchsia-200 text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0"
-          >
-            <Palette className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">थीम / BG</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (onNavigateToAddMember) onNavigateToAddMember();
-              else setShowAddMemberModal(true);
-            }}
-            className="py-1.5 px-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer shadow-xs min-w-0"
-          >
-            <UserPlus className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">सदस्य जोड़ें</span>
+            <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>फ्रेंड्स/चैट</span>
           </button>
 
           <button
@@ -1501,10 +1451,31 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
               setDashboardMode('earning');
               handleSelectTab('idcard');
             }}
-            className="py-1.5 px-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[9.5px] sm:text-[11px] font-black flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 transition cursor-pointer min-w-0"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
           >
-            <CreditCard className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full">डिजिटल ID</span>
+            <CreditCard className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>डिजिटल ID</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (onOpenBgCustomizer ? onOpenBgCustomizer() : setDashboardMode('earning'))}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-fuchsia-50 text-slate-700 hover:text-fuchsia-700 border border-slate-200 text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Palette className="w-3.5 h-3.5 text-fuchsia-600 shrink-0" />
+            <span>थीम / BG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onNavigateToAddMember) onNavigateToAddMember();
+              else setShowAddMemberModal(true);
+            }}
+            className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+          >
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span>सदस्य जोड़ें</span>
           </button>
         </div>
       </div>
@@ -1541,21 +1512,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
           <MomentsFeed currentUser={currentUser} />
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-2.5 sm:space-y-3 pr-0.5">
-      {/* Top Welcome Bar - Radiant Rainbow Theme Banner (100% Crisp Font, Golden Glow & Zero Blur) */}
-      <div className="profile-rainbow-banner text-white rounded-2xl p-3 sm:p-5 shadow-2xl relative overflow-hidden space-y-3 subpixel-antialiased">
-        {/* Crisp Gradient Highlight (No GPU blur overlays) */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-400 via-rose-500 to-[#2481cc]" />
-
-        {/* Official ACC Background Watermark */}
-        <div className="absolute right-4 top-1/2 -translate-y-1/2 w-48 h-48 pointer-events-none select-none z-0 opacity-15">
-          <AccLogo watermark size="custom" className="w-full h-full" />
-        </div>
-
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          {/* Left: 3D Avatar + User Details with Rainbow Glow */}
-          <div className="flex items-center gap-4 min-w-0 w-full md:w-auto">
-            {/* 3D Animated Live Avatar Frame Container */}
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-3.5 sm:space-y-4 pr-0.5 pb-4">
+      {/* 1. COMPACT IDENTITY & REAL APP STATUS HERO */}
+      <div className="bg-gradient-to-r from-[#0f172a] via-[#1e1b4b] to-[#0f172a] border border-slate-700/80 text-white rounded-2xl p-3.5 sm:p-5 shadow-md relative overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Left: 3D Avatar + Identity */}
+          <div className="flex items-center gap-4 min-w-0">
             <div className="relative shrink-0 flex flex-col items-center">
               <AvatarWith3DFrame
                 avatarUrl={currentUser.avatarUrl}
@@ -1568,8 +1530,6 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                 }}
                 className="cursor-pointer hover:scale-105 transition-transform"
               />
-
-              {/* Action Buttons Below / On Avatar */}
               <div className="flex items-center gap-1.5 mt-2">
                 <button
                   type="button"
@@ -1577,15 +1537,14 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                     setFramePreview(currentUser.avatarFrame || 'acc_dancing_circle');
                     setShowFrameModal(true);
                   }}
-                  className="px-2.5 py-0.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-[10px] rounded-full shadow-[0_2px_0_#9a3412] active:translate-y-0.5 active:shadow-none flex items-center gap-1 transition cursor-pointer"
-                  title="3D लाइव फ्रेम बदलें (ACC 3D नाचता हुआ रिंग, Medallion, Fire, etc.)"
+                  className="px-2.5 py-0.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] rounded-md flex items-center gap-1 transition cursor-pointer"
+                  title="3D लाइव फ्रेम बदलें"
                 >
                   <Sparkles className="w-2.5 h-2.5 text-slate-950" />
                   <span>3D फ्रेम</span>
                 </button>
-
                 <label
-                  className="bg-[#2481cc] hover:bg-[#1f73b6] text-white p-1 rounded-full shadow-md border border-white/20 transition cursor-pointer"
+                  className="bg-[#2481cc] hover:bg-[#1f73b6] text-white p-1 rounded-md transition cursor-pointer"
                   title="प्रोफाइल DP बदलें व क्रॉप करें"
                 >
                   <Camera className="w-3 h-3" />
@@ -1594,33 +1553,28 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
               </div>
             </div>
 
-            {/* User Meta & Rainbow Glowing Details */}
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/80 border border-emerald-500/50 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span>ऑनलाइन • ACC GAMING INDIA Profile</span>
-                </span>
-                <span className="text-[10px] font-mono-acc text-sky-200 bg-[#2481cc]/30 border border-[#2481cc]/40 px-2 py-0.5 rounded-full">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold text-slate-300">
+                <span className="text-emerald-300 font-bold">ऑनलाइन</span>
+                <span className="text-white/30">•</span>
+                <span className="font-mono-acc text-sky-200">
                   @{currentUser.username || (currentUser.telegram ? currentUser.telegram.replace('@', '') : currentUser.fullName.toLowerCase().replace(/\s+/g, '_'))}
                 </span>
-                <span className="text-[10px] text-amber-300 bg-amber-950/80 border border-amber-500/50 px-2 py-0.5 rounded-full flex items-center gap-1 font-bold shadow-xs">
-                  <span>👁️ {currentUser.profileViews || 0} व्यूज</span>
-                </span>
+                <span className="text-white/30">•</span>
+                <span className="text-amber-300 tabular-nums">{currentUser.profileViews || 0} व्यूज</span>
               </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-xl sm:text-2xl md:text-3xl font-black tracking-wide text-gold-solid drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] break-words">
+              <div className="flex items-baseline gap-2.5 flex-wrap">
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-amber-300 break-words">
                   {currentUser.fullName}
                 </h2>
-                <span className="text-[10px] sm:text-xs text-sky-200 bg-[#2481cc]/25 px-2 py-0.5 rounded font-bold border border-[#2481cc]/40 break-words leading-tight">
+                <span className="text-xs text-sky-200 font-semibold">
                   {currentUser.qualification || 'छात्र सदस्य'}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs pt-0.5">
-                <span className="text-slate-200 text-[11px] font-bold">यूनिक 🆔:</span>
-                <span className="font-mono-acc font-black text-xs sm:text-sm px-3 py-0.5 rounded-md id-badge-rainbow text-gold-solid tracking-wider select-all shadow-md">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-mono-acc font-black text-xs px-2.5 py-0.5 rounded-md bg-slate-900 border border-amber-400/50 text-amber-300 tracking-wider select-all">
                   {currentUser.accId}
                 </span>
                 <button
@@ -1631,55 +1585,47 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                 >
                   {copiedId ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
-                <span className="text-white/40">|</span>
-                <span className="text-[10px] sm:text-[11px] font-black text-emerald-300 bg-emerald-950/90 px-2 py-0.5 rounded border border-emerald-400/50 flex items-center gap-1 shadow-xs">
-                  <CheckCircle2 className="w-3 h-3 shrink-0" /> {currentUser.plan === 'GAMING' ? '🎮 FREE GAMING (सक्रिय ✓)' : `${currentUser.plan} Plan (सत्यापित ✓)`}
+                <span className="text-white/30">|</span>
+                <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  {currentUser.plan === 'GAMING' ? 'FREE GAMING (सक्रिय)' : `${currentUser.plan} Plan (सत्यापित)`}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Right: 3D Notification System & Quick Action Buttons */}
-          <div className="flex flex-col sm:flex-row md:flex-col gap-2 w-full md:w-auto shrink-0">
-            {/* Real App Status */}
-            <div className="bg-black/40 backdrop-blur-xs border border-white/20 rounded-xl p-2.5 sm:p-3 flex items-center justify-between gap-3 shadow-md">
+          {/* Right: Real App Status & Quick Actions */}
+          <div className="flex flex-col gap-2 w-full lg:w-auto shrink-0">
+            <div className="bg-white/5 border border-white/15 rounded-xl px-3 py-2 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-emerald-500 text-white shadow-xs">
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-emerald-500 text-white">
                   <CheckCircle2 className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <span className="text-[10px] text-sky-200 uppercase font-bold tracking-wider block">Real App स्थिति</span>
-                  <span className="text-xs font-bold text-emerald-300 break-words block leading-tight">
-                    सक्रिय (Verified ✓)
-                  </span>
+                  <span className="text-xs font-bold text-emerald-300 block">सक्रिय (Verified ✓)</span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => handleSelectTab('applink')}
-                className="px-3 py-1 bg-[#2481cc] hover:bg-[#1d6fae] text-white rounded-lg text-[11px] font-bold border border-white/20 transition cursor-pointer shrink-0 shadow-[0_2px_0_#0f4c75] active:translate-y-0.5 active:shadow-none"
+                className="px-3 py-1.5 bg-[#2481cc] hover:bg-[#1d6fae] text-white rounded-lg text-xs font-bold transition cursor-pointer shrink-0 whitespace-nowrap"
               >
                 App Link
               </button>
             </div>
 
-            {/* Quick 3D Action Buttons Bar with English Labels & Live Count - Clean 2x2 Grid on Mobile */}
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 w-full">
-              {/* 3D Notification Alert Button with Exact Message Count */}
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setShowNotificationModal(true)}
-                className="relative flex-1 sm:flex-none px-2.5 sm:px-3.5 py-1.5 bg-gradient-to-b from-[#e11d48] via-[#be123c] to-[#9f1239] hover:from-[#f43f5e] hover:to-[#be123c] text-white rounded-lg text-[10.5px] sm:text-[11px] font-black shadow-[0_2.5px_0_#4c0519] active:translate-y-0.5 active:shadow-none flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap border border-white/20"
+                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 title="Admin Messages & Live Notifications"
               >
-                <Bell className={`w-3.5 h-3.5 ${unreadAdminCount > 0 ? 'animate-bounce text-amber-300' : 'text-white'}`} />
+                <Bell className="w-3.5 h-3.5" />
                 <span>Notifications</span>
-                <span className={`font-black text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.2 rounded-full shadow-xs ${
-                  unreadAdminCount > 0
-                    ? 'bg-amber-400 text-slate-950 ring-2 ring-amber-300 animate-pulse'
-                    : 'bg-emerald-950/80 text-emerald-300 border border-emerald-400/50'
-                }`}>
-                  {unreadAdminCount > 0 ? `${unreadAdminCount} New` : '0 New'}
+                <span className="font-mono text-[10px] bg-black/30 px-1.5 py-0.2 rounded tabular-nums">
+                  {unreadAdminCount}
                 </span>
               </button>
 
@@ -1689,71 +1635,50 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                   setFramePreview(currentUser.avatarFrame || 'acc_dancing_circle');
                   setShowFrameModal(true);
                 }}
-                className="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 bg-gradient-to-b from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 rounded-lg text-[10.5px] sm:text-[11px] font-black shadow-[0_2.5px_0_#9a3412] active:translate-y-0.5 active:shadow-none flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap border border-white/20"
-                title="Customize 3D Live Profile Frame"
+                className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-black flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
               >
-                <Sparkles className="w-3.5 h-3.5 text-slate-950" />
+                <Sparkles className="w-3.5 h-3.5" />
                 <span>3D Frames</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  if (onNavigateToChat) {
-                    onNavigateToChat();
-                  } else {
-                    handleSelectTab('support_chat');
-                  }
+                  if (onNavigateToChat) onNavigateToChat();
+                  else handleSelectTab('support_chat');
                 }}
-                className="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:brightness-110 text-slate-950 rounded-lg text-[10.5px] sm:text-[11px] font-black shadow-[0_2.5px_0_#9a3412] active:translate-y-0.5 active:shadow-none flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap border border-yellow-200"
-                title="ACC MEMBER CHAT सोशल एवं सहायता केंद्र"
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
-                <MessageCircle className="w-3.5 h-3.5 text-slate-950" />
-                <span>ACC MEMBER CHAT</span>
-                <span className="font-black text-[9px] sm:text-[10px] px-1 sm:px-1.5 py-0.2 rounded-full bg-slate-950 text-amber-300 shadow-xs">
-                  लाइव
-                </span>
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Member Chat</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleSelectTab('idcard')}
-                className="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[10.5px] sm:text-[11px] font-bold border border-white/20 shadow-[0_2px_0_#1e293b] active:translate-y-0.5 active:shadow-none flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap"
-                title="View & Download Digital ID Card"
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold border border-white/15 flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <CreditCard className="w-3.5 h-3.5 text-amber-400" />
                 <span>Digital ID</span>
               </button>
-
-              {onNavigateToClub && (
-                <button
-                  type="button"
-                  onClick={onNavigateToClub}
-                  className="col-span-2 sm:col-span-1 sm:flex-none px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 text-white rounded-lg text-[10.5px] sm:text-[11px] font-black border border-violet-300/40 shadow-[0_2.5px_0_#4c1d95] active:translate-y-0.5 active:shadow-none flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                  title="पार्टी क्लब, लाइव वॉइस रूम, मल्टीप्लेयर गेम्स व प्लेयर लेवल हब"
-                >
-                  <Gamepad2 className="w-3.5 h-3.5 text-yellow-300" />
-                  <span>पार्टी क्लब & गेम्स</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* 4 Clean High-Visibility Metric Cards - 2 Columns on Mobile for Clean Compact Look */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+      {/* 2. 4 UNIFORM KPI SUMMARY CARDS */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Card 1: Activation Status */}
-        <div className="bg-white border border-gray-200 rounded-xl p-2.5 sm:p-4 shadow-xs flex flex-col justify-between">
+        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex flex-col justify-between">
           <div>
-            <span className="text-[10px] sm:text-[11px] text-slate-500 block font-bold uppercase tracking-wider">🆔 एक्टिवेशन स्थिति</span>
+            <span className="text-[11px] text-slate-500 block font-bold uppercase tracking-wider">एक्टिवेशन स्थिति</span>
             <span className="font-bold text-xs sm:text-sm text-emerald-700 flex items-center gap-1 mt-1 break-words">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> {currentUser.plan === 'GAMING' ? '🎮 FREE GAMING ✓ (₹0)' : '₹249 PAID ✓'}
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> {currentUser.plan === 'GAMING' ? 'FREE GAMING ✓ (₹0)' : '₹249 PAID ✓'}
             </span>
           </div>
-          <div className="mt-2 pt-1.5 border-t border-gray-100 flex items-center justify-between text-[9.5px] sm:text-[10px] text-slate-500 font-mono-acc">
-            <span className="break-all">
-              {currentUser.plan === 'GAMING' ? 'FREE CLUB PASS (NO UTR)' : `UTR: ${currentUser.utrNumber ? currentUser.utrNumber.slice(-8) : 'N/A'}`}
+          <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10.5px] text-slate-500 font-mono-acc">
+            <span className="truncate">
+              {currentUser.plan === 'GAMING' ? 'FREE CLUB PASS' : `UTR: ${currentUser.utrNumber ? currentUser.utrNumber.slice(-8) : 'N/A'}`}
             </span>
             {currentUser.utrNumber && (
               <button
@@ -1762,7 +1687,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                   navigator.clipboard.writeText(currentUser.utrNumber);
                   showToast('UTR कॉपी हो गया: ' + currentUser.utrNumber, 'success');
                 }}
-                className="text-[#2874f0] hover:underline shrink-0 p-0.5"
+                className="text-[#2874f0] hover:underline shrink-0 p-0.5 cursor-pointer"
                 title="UTR कॉपी करें"
               >
                 <Copy className="w-3 h-3" />
@@ -1772,28 +1697,26 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
         </div>
 
         {/* Card 2: Wallet Balance & Passbook */}
-        <div className="bg-white border border-gray-200 rounded-xl p-2.5 sm:p-4 shadow-xs flex flex-col justify-between">
+        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10px] sm:text-[11px] text-slate-500 font-bold uppercase tracking-wider">👛 वॉलेट बैलेंस</span>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setWithdrawModalTab('passbook');
-                  setShowWithdrawModal(true);
-                }}
-                className="text-[9.5px] sm:text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300 flex items-center gap-0.5 transition cursor-pointer"
-                title="डिजिटल पासबुक देखें"
-              >
-                <BookOpen className="w-2.5 h-2.5 text-emerald-700" />
-                <span>पासबुक</span>
-              </button>
-            </div>
+            <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">वॉलेट बैलेंस</span>
+            <button
+              type="button"
+              onClick={() => {
+                setWithdrawModalTab('passbook');
+                setShowWithdrawModal(true);
+              }}
+              className="text-[10.5px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+              title="डिजिटल पासबुक देखें"
+            >
+              <BookOpen className="w-3 h-3 text-emerald-700" />
+              <span>पासबुक</span>
+            </button>
           </div>
           <span className="font-mono-acc font-black text-xl sm:text-2xl text-emerald-600 block mt-1 tabular-nums break-words">
             ₹{(Number(currentUser.walletBalance) || 0).toFixed(2)}
           </span>
-          <div className="flex items-center justify-between text-[9.5px] sm:text-[10px] text-slate-500 mt-1 pt-1.5 border-t border-gray-100">
+          <div className="flex items-center justify-between text-[10.5px] text-slate-500 mt-1.5 pt-2 border-t border-slate-100">
             <span>निकासी योग्य शेष</span>
             <button
               type="button"
@@ -1801,7 +1724,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                 setWithdrawModalTab('request');
                 setShowWithdrawModal(true);
               }}
-              className="text-[#2874f0] font-black hover:underline shrink-0 flex items-center"
+              className="text-[#2874f0] font-bold hover:underline shrink-0 cursor-pointer whitespace-nowrap"
             >
               निकासी →
             </button>
@@ -1809,19 +1732,19 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
         </div>
 
         {/* Card 3: TWIS Referral Income */}
-        <div className="bg-white border border-gray-200 rounded-xl p-2.5 sm:p-4 shadow-xs flex flex-col justify-between">
+        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] sm:text-[11px] text-slate-500 font-bold uppercase tracking-wider">👥 TWIS रेफरल</span>
+              <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">TWIS रेफरल</span>
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowAddMemberModal(true)}
-                  className="text-[9.5px] sm:text-[10px] font-bold text-white flex items-center gap-0.5 bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 px-1.5 py-0.5 rounded shadow-xs transition cursor-pointer"
+                  className="text-[10px] font-bold text-white flex items-center gap-0.5 bg-orange-500 hover:bg-orange-600 px-1.5 py-0.5 rounded transition cursor-pointer"
                   title="अपने नीचे नया सदस्य जोड़ें"
                 >
                   <UserPlus className="w-2.5 h-2.5" />
-                  <span>➕ जोड़ें</span>
+                  <span>जोड़ें</span>
                 </button>
                 <button
                   type="button"
@@ -1829,11 +1752,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
                     setReferralModalTab('members');
                     setShowReferralsPrivacyModal(true);
                   }}
-                  className="text-[9.5px] sm:text-[10px] font-bold text-[#2874f0] hover:text-[#1258c7] flex items-center gap-0.5 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 transition cursor-pointer"
+                  className="text-[10px] font-bold text-[#2874f0] bg-blue-50 hover:bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200 transition cursor-pointer"
                   title="रेफरल सदस्य देखें"
                 >
-                  <Eye className="w-2.5 h-2.5" />
-                  <span>सदस्य</span>
+                  सदस्य
                 </button>
               </div>
             </div>
@@ -1842,38 +1764,38 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
             </span>
           </div>
 
-          <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-gray-100 text-[9.5px] sm:text-[10px]">
-            <span className="text-slate-600 font-medium">{currentTwisCount} सक्रिय छात्र</span>
+          <div className="flex items-center justify-between mt-1.5 pt-2 border-t border-slate-100 text-[10.5px]">
+            <span className="text-slate-600 font-medium tabular-nums">{currentTwisCount} सक्रिय छात्र</span>
             <button
               type="button"
               onClick={() => {
                 setReferralModalTab('privacy');
                 setShowReferralsPrivacyModal(true);
               }}
-              className="text-emerald-700 font-bold flex items-center gap-0.5 shrink-0"
+              className="text-emerald-700 font-bold hover:underline shrink-0 cursor-pointer"
               title="प्राइवेसी सेटिंग्स"
             >
-              <span>⚙️ प्राइवेसी</span>
+              प्राइवेसी →
             </button>
           </div>
         </div>
 
-        {/* Card 4: Sponsor Info with Rainbow Glow */}
-        <div className="bg-white border-2 border-amber-200/80 rounded-xl p-2.5 sm:p-4 shadow-sm flex flex-col justify-between">
+        {/* Card 4: Sponsor Info */}
+        <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs flex flex-col justify-between">
           <div>
-            <span className="text-[10px] sm:text-[11px] text-slate-600 block font-bold uppercase tracking-wider">🤝 Sponsor विवरण</span>
-            <span className="font-black text-xs sm:text-sm block mt-1 text-slate-900 font-display break-words">
+            <span className="text-[11px] text-slate-500 block font-bold uppercase tracking-wider">Sponsor विवरण</span>
+            <span className="font-bold text-xs sm:text-sm block mt-1 text-slate-900 font-display break-words">
               {currentUser.sponsorName || 'ACC Core Team'}
             </span>
           </div>
-          <div className="mt-2 pt-1.5 border-t border-gray-100 flex items-center justify-between text-[9.5px] sm:text-[10px] gap-1">
-            <span className="font-mono-acc font-black text-[10.5px] px-1.5 py-0.2 rounded id-badge-rainbow text-gold-solid tracking-wider break-all">
+          <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10.5px] gap-1">
+            <span className="font-mono-acc font-bold text-[11px] px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-800 tracking-wider truncate">
               {currentUser.sponsorId || 'ACC-ADMIN'}
             </span>
             <button
               type="button"
               onClick={() => handleSelectTab('twis')}
-              className="text-[#2874f0] hover:text-[#1258c7] font-bold hover:underline shrink-0"
+              className="text-[#2874f0] hover:underline font-bold shrink-0 cursor-pointer whitespace-nowrap"
             >
               नेटवर्क →
             </button>
@@ -1881,390 +1803,75 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
         </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* SWIS & TWIS LIVE ACTIVATION STATUS & ANIMATED INCOME MILESTONES HUB       */}
-      {/* Clean, Attractive & Zero-Cutoff on Every Mobile Screen Size              */}
-      {/* ========================================================================= */}
-      <div className="bg-gradient-to-r from-slate-950 via-[#101c2e] to-slate-950 border-2 border-blue-400/40 rounded-2xl p-3 sm:p-5 shadow-xl text-white space-y-3 relative overflow-hidden select-none">
-        {/* Subtle Watermark */}
-        <div className="absolute right-0 -bottom-8 w-40 h-40 opacity-5 pointer-events-none">
-          <AccLogo watermark size="custom" className="w-full h-full" />
-        </div>
-
-        {/* Top Header with Live System Status Badges */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5 relative z-10">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-tr from-amber-400 to-amber-500 text-slate-950 flex items-center justify-center font-black shadow-md shrink-0">
-              <Award className="w-4 h-4 text-slate-950" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm md:text-base font-black text-white flex items-center gap-1.5 flex-wrap">
-                <span>SWIS व TWIS एक्टिवेशन व लाइव माइलस्टोन प्रगति</span>
-                <span className="text-[9px] sm:text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 px-1.5 py-0.2 rounded-full font-bold">
-                  ● Live Active
-                </span>
-              </h3>
-              <p className="text-[10px] sm:text-[11px] text-slate-300">
-                अगली आय उपलब्धि (Next Milestone) व कमीशन स्तर अनलॉक करने का रियल-टाइम ट्रैकर
-              </p>
-            </div>
-          </div>
-
-          {/* Dual Live Activation Status Badges */}
-          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            <div className="flex items-center gap-1 bg-emerald-950/80 border border-emerald-400/50 text-emerald-300 text-[10px] font-bold px-2 py-0.5 rounded-lg shadow-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
-              <span>SWIS: <strong>सक्रिय ✓</strong> (3.30%)</span>
-            </div>
-            <div className="flex items-center gap-1 bg-indigo-950/80 border border-indigo-400/50 text-indigo-300 text-[10px] font-bold px-2 py-0.5 rounded-lg shadow-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-ping shrink-0" />
-              <span>TWIS: <strong>सक्रिय ✓</strong> (₹150)</span>
-            </div>
-          </div>
-        </div>
-
-        {/* 2-Column Responsive Milestone Progress Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 relative z-10">
-          {/* Card 1: SWIS 3.30% Cashback Animated Milestone */}
-          <div className="bg-slate-900/90 rounded-xl p-3 sm:p-3.5 border border-emerald-500/40 shadow-inner flex flex-col justify-between space-y-2.5 animate-pulse-glow-swis">
-            <div className="flex items-start justify-between gap-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-400 flex items-center justify-center shrink-0">
-                  <Zap className="w-3.5 h-3.5 fill-emerald-400" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="font-bold text-xs text-white">SWIS रिचार्ज कैशबैक</span>
-                    <span className="text-[9px] bg-emerald-500 text-slate-950 font-black px-1.5 py-0.2 rounded">
-                      3.30% फिक्स
-                    </span>
-                  </div>
-                  <span className="text-[9.5px] text-emerald-200 block break-words leading-tight">
-                    Self Work Income System • मोबाइल & DTH रिचार्ज
-                  </span>
-                </div>
-              </div>
-              <span className="text-[9.5px] font-black bg-emerald-950 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded-md shrink-0">
-                {nextSwisMilestone.badge}
-              </span>
-            </div>
-
-            {/* Income Progress Stats */}
-            <div className="space-y-1">
-              <div className="flex items-baseline justify-between text-[10.5px] sm:text-[11px] gap-1 flex-wrap">
-                <span className="text-slate-300">
-                  वर्तमान: <strong className="text-emerald-400 font-mono-acc font-black text-xs">₹{currentSwisEarnings.toFixed(2)}</strong> ({currentUser.rechargesCount || 0} रिचार्ज)
-                </span>
-                <span className="text-amber-300 font-bold">
-                  लक्ष्य: ₹{nextSwisMilestone.target} ({nextSwisMilestone.label})
-                </span>
-              </div>
-
-              {/* Animated Glowing Progress Bar with Continuous Shimmer */}
-              <div className="relative w-full h-3.5 sm:h-4 bg-slate-950 rounded-full p-0.5 border border-emerald-500/30 overflow-hidden shadow-inner">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 transition-all duration-1000 ease-out relative overflow-hidden shadow-[0_0_10px_rgba(16,185,129,0.8)]"
-                  style={{ width: `${Math.max(5, swisProgressPercent)}%` }}
-                >
-                  {/* Moving shimmer highlight */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent w-full h-full animate-progress-shimmer" />
-                </div>
-              </div>
-
-              {/* Progress Detail Footer */}
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5 gap-1 flex-wrap">
-                <span className="text-emerald-300 font-bold">
-                  {swisProgressPercent}% पूर्ण
-                </span>
-                <span className="text-amber-200">
-                  अगले स्तर हेतु <strong>₹{swisRemaining.toFixed(2)} शेष</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Action to Boost SWIS */}
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-1.5">
-              <span className="text-[9.5px] text-slate-400">
-                ⚡ 3.30% वॉलेट में तुरंत जमा
-              </span>
-              <button
-                type="button"
-                onClick={() => handleSelectTab('swis')}
-                className="px-2.5 py-1 bg-gradient-to-b from-emerald-500 to-teal-700 hover:from-emerald-400 hover:to-teal-600 text-white font-black text-[10.5px] rounded-lg shadow-sm active:translate-y-0.5 transition cursor-pointer flex items-center gap-1 shrink-0"
-              >
-                <span>रिचार्ज करें</span>
-                <ArrowUpRight className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-
-          {/* Card 2: TWIS ₹150 Referral Animated Milestone */}
-          <div className="bg-slate-900/90 rounded-xl p-3 sm:p-3.5 border border-indigo-500/40 shadow-inner flex flex-col justify-between space-y-2.5 animate-pulse-glow-twis">
-            <div className="flex items-start justify-between gap-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-indigo-500/20 border border-indigo-400/40 text-indigo-400 flex items-center justify-center shrink-0">
-                  <Users className="w-3.5 h-3.5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="font-bold text-xs text-white">TWIS टीम रेफरल अर्निंग</span>
-                    <span className="text-[9px] bg-indigo-500 text-white font-black px-1.5 py-0.2 rounded">
-                      ₹150 प्रति छात्र
-                    </span>
-                  </div>
-                  <span className="text-[9.5px] text-indigo-200 block break-words leading-tight">
-                    Team Work Income System • 2 पर ₹300 (फीस वापस)
-                  </span>
-                </div>
-              </div>
-              <span className="text-[9.5px] font-black bg-indigo-950 text-indigo-300 border border-indigo-500/40 px-1.5 py-0.5 rounded-md shrink-0">
-                {nextTwisMilestone.badge}
-              </span>
-            </div>
-
-            {/* Income Progress Stats */}
-            <div className="space-y-1">
-              <div className="flex items-baseline justify-between text-[10.5px] sm:text-[11px] gap-1 flex-wrap">
-                <span className="text-slate-300">
-                  अर्निंग: <strong className="text-indigo-400 font-mono-acc font-black text-xs">₹{currentTwisEarnings.toFixed(2)}</strong> ({currentTwisCount} छात्र)
-                </span>
-                <span className="text-yellow-300 font-bold">
-                  लक्ष्य: {nextTwisMilestone.count} छात्र (₹{nextTwisMilestone.earnings})
-                </span>
-              </div>
-
-              {/* Animated Glowing Progress Bar with Continuous Shimmer */}
-              <div className="relative w-full h-3.5 sm:h-4 bg-slate-950 rounded-full p-0.5 border border-indigo-500/30 overflow-hidden shadow-inner">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 transition-all duration-1000 ease-out relative overflow-hidden shadow-[0_0_10px_rgba(99,102,241,0.8)]"
-                  style={{ width: `${Math.max(5, twisProgressPercent)}%` }}
-                >
-                  {/* Moving shimmer highlight */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent w-full h-full animate-progress-shimmer" />
-                </div>
-              </div>
-
-              {/* Progress Detail Footer */}
-              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5 gap-1 flex-wrap">
-                <span className="text-indigo-300 font-bold">
-                  {twisProgressPercent}% • {nextTwisMilestone.label}
-                </span>
-                <span className="text-yellow-200">
-                  {twisRemainingCount > 0 ? (
-                    <>सिर्फ <strong>{twisRemainingCount} रेफरल शेष</strong> (+₹{twisRemainingEarnings})</>
-                  ) : (
-                    <strong className="text-emerald-400">उपलब्धि पूर्ण ✓</strong>
-                  )}
-                </span>
-              </div>
-            </div>
-
-            {/* Action to Boost TWIS */}
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-1.5">
-              <span className="text-[9.5px] text-slate-400">
-                👥 ₹150 सीधा आपके बैंक/UPI खाते में
-              </span>
-              <button
-                type="button"
-                onClick={() => handleSelectTab('twis')}
-                className="px-2.5 py-1 bg-gradient-to-b from-indigo-600 to-blue-700 hover:from-indigo-500 hover:to-blue-600 text-white font-black text-[10.5px] rounded-lg shadow-sm active:translate-y-0.5 transition cursor-pointer flex items-center gap-1 shrink-0"
-              >
-                <span>रेफर करें</span>
-                <ArrowUpRight className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Redesigned 3D Dashboard Menu System (Flawless on Mobile, Tablet & Desktop) */}
-      <div className="bg-white border border-gray-200 rounded-xl p-2.5 sm:p-3 shadow-md space-y-2.5">
-        <div className="flex items-center justify-between px-1.5 pt-0.5 border-b border-gray-100 pb-2">
-          <div className="flex items-center gap-2">
-            <div className="w-2.5 h-2.5 rounded-full bg-[#2874f0] animate-pulse"></div>
-            <span className="text-xs font-black uppercase tracking-wider text-slate-900">
-              डैशबोर्ड मुख्य 3D सेवाएं (Services & Tools)
+      {/* 3. TWO-COLUMN DESKTOP WORKSPACE: LEFT SERVICES SIDEBAR + RIGHT ACTIVE TOOL & MILESTONES */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 items-start">
+        {/* Left Navigation Column (Clean vertical list on Desktop, 2-row 5-col grid on Mobile) */}
+        <aside className="lg:col-span-3 lg:sticky lg:top-1 bg-white border border-slate-200 rounded-2xl p-2.5 sm:p-3 shadow-xs space-y-2">
+          <div className="flex items-center justify-between px-1 pb-2 border-b border-slate-100">
+            <span className="text-xs font-black uppercase tracking-wider text-slate-800">
+              सेवाएं व टूल्स
+            </span>
+            <span className="text-[10.5px] font-bold text-[#2874f0]">
+              {activeTab === 'applink' && 'Official App'}
+              {activeTab === 'passbook' && 'Passbook'}
+              {activeTab === 'kit' && 'Training Kit'}
+              {activeTab === 'twis' && 'TWIS (₹150)'}
+              {activeTab === 'swis' && 'SWIS (3.3%)'}
+              {activeTab === 'idcard' && 'Digital ID'}
+              {activeTab === 'profile' && 'Edit Profile'}
+              {activeTab === 'support_chat' && 'Support Chat'}
+              {activeTab === 'courses' && 'Academy'}
+              {activeTab === 'moments' && 'Moments'}
             </span>
           </div>
-          <span className="text-[10px] sm:text-[11px] text-[#2874f0] font-bold bg-blue-50 px-2 sm:px-2.5 py-0.5 rounded-full border border-blue-200">
-            {activeTab === 'applink' && '📱 Official App (APK)'}
-            {activeTab === 'passbook' && '📘 Digital Passbook'}
-            {activeTab === 'kit' && '📚 Training Kit'}
-            {activeTab === 'twis' && '👥 TWIS Referral (₹150)'}
-            {activeTab === 'swis' && '⚡ SWIS Recharge (3.3%)'}
-            {activeTab === 'idcard' && '🪪 Digital ID Card'}
-            {activeTab === 'profile' && '✏️ Edit Profile'}
-            {activeTab === 'support_chat' && '💬 Support Chat Desk'}
-            {activeTab === 'courses' && '🎓 Student Academy'}
-            {activeTab === 'moments' && '📱 Moments Feed'}
-          </span>
-        </div>
 
-        {/* 10 Complete 3D Tactile Buttons Grid — Symmetric 5x2 on Mobile, 10x1 on Desktop */}
-        <div className="grid grid-cols-5 lg:grid-cols-10 gap-1 sm:gap-1.5 bg-slate-100/80 p-1 sm:p-1.5 rounded-xl w-full max-w-full">
-          {/* Button 1: Official App */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('applink')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'applink'
-                ? 'bg-gradient-to-b from-[#2874f0] to-[#1258c7] text-white shadow-[0_3px_0_#093b8f] ring-2 ring-[#2874f0]/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-[#2874f0] hover:bg-blue-50 border border-blue-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Official App Delivery Portal (Pop-up Window)"
-          >
-            <Smartphone className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'applink' ? 'text-white' : 'text-[#2874f0]'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Official App</span>
-          </button>
+          <nav className="grid grid-cols-5 lg:grid-cols-1 gap-1.5">
+            {[
+              { id: 'applink' as UserDashboardTab, label: 'Official App', icon: Smartphone, accent: 'text-[#2874f0]', activeBg: 'bg-[#2874f0] text-white' },
+              { id: 'twis' as UserDashboardTab, label: 'TWIS (₹150)', icon: Users, accent: 'text-indigo-600', activeBg: 'bg-indigo-600 text-white' },
+              { id: 'swis' as UserDashboardTab, label: 'SWIS (3.3%)', icon: Zap, accent: 'text-emerald-600', activeBg: 'bg-emerald-600 text-white' },
+              { id: 'passbook' as UserDashboardTab, label: 'Passbook', icon: BookOpen, accent: 'text-blue-600', activeBg: 'bg-blue-600 text-white' },
+              { id: 'idcard' as UserDashboardTab, label: 'Digital ID', icon: CreditCard, accent: 'text-amber-600', activeBg: 'bg-amber-500 text-slate-950' },
+              { id: 'profile' as UserDashboardTab, label: 'Edit Profile', icon: Edit3, accent: 'text-[#fb641b]', activeBg: 'bg-[#fb641b] text-white' },
+              { id: 'support_chat' as UserDashboardTab, label: 'Support Chat', icon: MessageCircle, accent: 'text-[#229ed9]', activeBg: 'bg-[#229ed9] text-white', badge: unreadAdminCount },
+              { id: 'kit' as UserDashboardTab, label: 'Training Kit', icon: BookOpen, accent: 'text-teal-600', activeBg: 'bg-teal-600 text-white' },
+              { id: 'courses' as UserDashboardTab, label: 'Academy', icon: GraduationCap, accent: 'text-purple-600', activeBg: 'bg-purple-600 text-white' },
+              { id: 'moments' as UserDashboardTab, label: 'Moments', icon: Sparkles, accent: 'text-sky-600', activeBg: 'bg-sky-600 text-white' },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectTab(item.id)}
+                  className={`flex flex-col lg:flex-row items-center lg:justify-between justify-center gap-1 lg:gap-2 px-1.5 lg:px-3 py-2 rounded-xl text-center lg:text-left font-bold text-[10px] lg:text-xs transition cursor-pointer ${
+                    isActive
+                      ? `${item.activeBg} shadow-xs`
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-slate-950 border border-slate-200/70'
+                  }`}
+                >
+                  <span className="flex flex-col lg:flex-row items-center gap-1 lg:gap-2.5 min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? '' : item.accent}`} />
+                    <span className="leading-tight truncate max-w-full">{item.label}</span>
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black tabular-nums ${
+                      isActive ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'
+                    }`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-          {/* Button 2: TWIS */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('twis')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'twis'
-                ? 'bg-gradient-to-b from-indigo-600 to-indigo-800 text-white shadow-[0_3px_0_#312e81] ring-2 ring-indigo-500/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-indigo-600 hover:bg-indigo-50 border border-indigo-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="TWIS Referral System ₹150 (Pop-up Window)"
-          >
-            <Users className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'twis' ? 'text-white' : 'text-indigo-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">TWIS (₹150)</span>
-          </button>
-
-          {/* Button 3: SWIS */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('swis')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'swis'
-                ? 'bg-gradient-to-b from-emerald-600 to-emerald-800 text-white shadow-[0_3px_0_#064e3b] ring-2 ring-emerald-500/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-emerald-700 hover:bg-emerald-50 border border-emerald-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="SWIS Recharge Cashback 3.3% (Pop-up Window)"
-          >
-            <Zap className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'swis' ? 'text-white' : 'text-emerald-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">SWIS (3.3%)</span>
-          </button>
-
-          {/* Button 4: Passbook */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('passbook')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'passbook'
-                ? 'bg-gradient-to-b from-blue-600 to-blue-800 text-white shadow-[0_3px_0_#1e3a8a] ring-2 ring-blue-500/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-blue-700 hover:bg-blue-50 border border-blue-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Digital Passbook & Payment History (Pop-up Window)"
-          >
-            <BookOpen className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'passbook' ? 'text-white' : 'text-blue-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Passbook</span>
-          </button>
-
-          {/* Button 5: Digital ID */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('idcard')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'idcard'
-                ? 'bg-gradient-to-b from-amber-500 to-amber-700 text-slate-950 shadow-[0_3px_0_#78350f] ring-2 ring-amber-400/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-amber-800 hover:bg-amber-50 border border-amber-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Digital ID Card (Pop-up Window)"
-          >
-            <CreditCard className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'idcard' ? 'text-slate-950' : 'text-amber-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Digital ID</span>
-          </button>
-
-          {/* Button 6: Edit Profile */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('profile')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'profile'
-                ? 'bg-gradient-to-b from-[#fb641b] to-[#c2410c] text-white shadow-[0_3px_0_#7c2d12] ring-2 ring-[#fb641b]/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-[#fb641b] hover:bg-orange-50 border border-orange-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Edit Profile & Account Settings (Pop-up Window)"
-          >
-            <Edit3 className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'profile' ? 'text-white' : 'text-[#fb641b]'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Edit Profile</span>
-          </button>
-
-          {/* Button 7: Support Chat with Live Message Count */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('support_chat')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'support_chat'
-                ? 'bg-gradient-to-b from-[#229ed9] to-[#0077b3] text-white shadow-[0_3px_0_#004d73] ring-2 ring-[#229ed9]/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-[#229ed9] hover:bg-sky-50 border border-sky-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Admin Support Chat Desk (Pop-up Window)"
-          >
-            <div className="flex items-center gap-1">
-              <MessageCircle className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'support_chat' ? 'text-white' : 'text-[#229ed9]'}`} />
-              <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black shadow-xs ${
-                unreadAdminCount > 0
-                  ? 'bg-rose-500 text-white ring-1 ring-white/50 animate-pulse'
-                  : 'bg-slate-200 text-slate-700'
-              }`}>
-                {unreadAdminCount}
-              </span>
-            </div>
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Support Chat</span>
-          </button>
-
-          {/* Button 8: Training Kit */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('kit')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'kit'
-                ? 'bg-gradient-to-b from-teal-600 to-teal-800 text-white shadow-[0_3px_0_#134e4a] ring-2 ring-teal-500/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-teal-700 hover:bg-teal-50 border border-teal-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Training Kit & Materials (Pop-up Window)"
-          >
-            <BookOpen className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'kit' ? 'text-white' : 'text-teal-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Training Kit</span>
-          </button>
-
-          {/* Button 9: Student Academy */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('courses')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'courses'
-                ? 'bg-gradient-to-b from-purple-600 to-purple-800 text-white shadow-[0_3px_0_#581c87] ring-2 ring-purple-500/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-purple-700 hover:bg-purple-50 border border-purple-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Student Academy & Certification (Pop-up Window)"
-          >
-            <GraduationCap className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'courses' ? 'text-white' : 'text-purple-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Academy</span>
-          </button>
-
-          {/* Button 10: Moments (Facebook-style Post Feed) */}
-          <button
-            type="button"
-            onClick={() => handleSelectTab('moments')}
-            className={`min-h-[40px] p-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 text-xs font-black rounded-lg transition-all cursor-pointer text-center ${
-              activeTab === 'moments'
-                ? 'bg-gradient-to-b from-sky-600 to-blue-800 text-white shadow-[0_3px_0_#1e3a8a] ring-2 ring-sky-500/50 translate-y-0.5'
-                : 'bg-white text-slate-800 hover:text-sky-700 hover:bg-sky-50 border border-sky-200/80 shadow-[0_3px_0_#cbd5e1] active:translate-y-0.5 active:shadow-none'
-            }`}
-            title="Moments & Social Posts Feed"
-          >
-            <Sparkles className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${activeTab === 'moments' ? 'text-white' : 'text-sky-600'}`} />
-            <span className="text-[10px] sm:text-xs font-black leading-tight text-center break-words max-w-full">Moments</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Target Content Area - Scroll Destination */}
-      <div ref={tabContentRef} id="dashboard-tab-content" className="scroll-mt-28 sm:scroll-mt-36 space-y-6">
+        {/* Right Workspace Content Column */}
+        <div className="lg:col-span-9 space-y-4 min-w-0">
+          {/* Active Tool Section */}
+          <div ref={tabContentRef} id="dashboard-tab-content" className="scroll-mt-24 space-y-5">
         {/* TAB 1: Real App Link / Personal Referral Link Section */}
         {activeTab === 'applink' && (() => {
           const personalReferralLink = `${getAppBaseUrl('https://achieversclub.in')}/?sponsor=${currentUser.accId}`;
@@ -2926,42 +2533,23 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 
             {profileViewMode === 'form' ? (
               <div className="space-y-4">
-                {/* 🔐 Google Sign-In Optional 2FA Security Badge */}
+                {/* 🔐 Password & Firebase UID Security Status Badge (No Google Sign-In) */}
                 <div className="p-3.5 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-1.5 text-xs font-black text-emerald-950">
                       <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Google ईमेल 2FA सुरक्षा बैज (Optional Security)</span>
+                      <span>एन्क्रिप्टेड पासवर्ड व Firebase UID सुरक्षा सक्रिय</span>
                     </div>
-                    {currentUser.googleVerifiedEmail ? (
-                      <p className="text-[11px] text-emerald-800 font-semibold truncate">
-                        ✓ सत्यापित Google खाता: <span className="font-mono">{currentUser.googleVerifiedEmail}</span>
-                      </p>
-                    ) : (
-                      <p className="text-[11px] text-slate-600">
-                        अपने ACC खाते की अतिरिक्त सुरक्षा हेतु अपना Google ईमेल लिंक व सत्यापित करें।
-                      </p>
-                    )}
+                    <p className="text-[11px] text-emerald-800 font-semibold truncate">
+                      {currentUser.ownerUid
+                        ? `✓ सुरक्षित UID लिंक्ड खाता (${currentUser.ownerUid.slice(0, 10)}...) · प्राइवेट वॉलेट वॉल्ट सुरक्षित`
+                        : '✓ आपका खाता सुरक्षित पासवर्ड व रिकवरी प्रश्न द्वारा संरक्षित है।'}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isGoogleVerifying}
-                    onClick={handleGoogleVerify2FA}
-                    className={`px-3 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition shrink-0 ${
-                      currentUser.googleVerifiedEmail
-                        ? 'bg-white text-emerald-700 border border-emerald-300 hover:bg-emerald-50'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>
-                      {isGoogleVerifying
-                        ? 'सत्यापित हो रहा है...'
-                        : currentUser.googleVerifiedEmail
-                        ? 'Google खाता बदलें'
-                        : 'Google से सत्यापित करें'}
-                    </span>
-                  </button>
+                  <span className="px-3 py-1.5 rounded-lg text-[11px] font-black bg-white text-emerald-700 border border-emerald-300 shrink-0 inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>{currentUser.ownerUid ? 'UID सत्यापित' : 'पासवर्ड सुरक्षित'}</span>
+                  </span>
                 </div>
 
               <form onSubmit={handleSaveProfileSettings} className="space-y-4">
@@ -4714,6 +4302,146 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 
       {/* TAB 10: MOMENTS (FACEBOOK-STYLE SOCIAL POST FEED) */}
       {activeTab === 'moments' && <MomentsFeed currentUser={currentUser} />}
+      </div>
+
+      {/* SWIS & TWIS LIVE ACTIVATION STATUS & MILESTONE PROGRESS CARDS */}
+      <div className="bg-slate-900 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-md text-white space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-white">
+                SWIS व TWIS माइलस्टोन प्रगति
+              </h3>
+              <p className="text-[11px] text-slate-300">
+                अगली आय उपलब्धि व कमीशन स्तर अनलॉक करने का रियल-टाइम ट्रैकर
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] font-bold shrink-0 flex-wrap">
+            <span className="text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-2.5 py-1 rounded-lg">
+              SWIS: सक्रिय (3.30%)
+            </span>
+            <span className="text-indigo-300 bg-indigo-950/70 border border-indigo-500/40 px-2.5 py-1 rounded-lg">
+              TWIS: सक्रिय (₹150)
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {/* Card 1: SWIS 3.30% Cashback Milestone */}
+          <div className="bg-slate-950/70 rounded-xl p-3.5 border border-emerald-500/35 flex flex-col justify-between space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                  <Zap className="w-3.5 h-3.5 fill-emerald-400" />
+                </div>
+                <div className="min-w-0">
+                  <span className="font-bold text-xs text-white block">SWIS रिचार्ज कैशबैक (3.30%)</span>
+                  <span className="text-[10px] text-emerald-200/80 block">मोबाइल &amp; DTH रिचार्ज</span>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-emerald-300 shrink-0">
+                {nextSwisMilestone.badge}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-baseline justify-between text-[11px] gap-1 flex-wrap">
+                <span className="text-slate-300 tabular-nums">
+                  वर्तमान: <strong className="text-emerald-400 font-mono-acc">₹{currentSwisEarnings.toFixed(2)}</strong> ({currentUser.rechargesCount || 0} रिचार्ज)
+                </span>
+                <span className="text-amber-300 font-semibold tabular-nums">
+                  लक्ष्य: ₹{nextSwisMilestone.target}
+                </span>
+              </div>
+
+              <div className="w-full h-3 bg-slate-900 rounded-full p-0.5 border border-emerald-500/30 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-700"
+                  style={{ width: `${Math.max(5, swisProgressPercent)}%` }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+                <span className="text-emerald-300 font-bold tabular-nums">{swisProgressPercent}% पूर्ण</span>
+                <span className="text-amber-200 tabular-nums">₹{swisRemaining.toFixed(2)} शेष</span>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-400">3.30% वॉलेट में तुरंत जमा</span>
+              <button
+                type="button"
+                onClick={() => handleSelectTab('swis')}
+                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center gap-1 shrink-0"
+              >
+                <span>रिचार्ज करें</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          {/* Card 2: TWIS ₹150 Referral Milestone */}
+          <div className="bg-slate-950/70 rounded-xl p-3.5 border border-indigo-500/35 flex flex-col justify-between space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0">
+                  <Users className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="font-bold text-xs text-white block">TWIS टीम रेफरल (₹150 / छात्र)</span>
+                  <span className="text-[10px] text-indigo-200/80 block">2 रेफरल पर ₹300 (फीस वापस)</span>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold text-indigo-300 shrink-0">
+                {nextTwisMilestone.badge}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-baseline justify-between text-[11px] gap-1 flex-wrap">
+                <span className="text-slate-300 tabular-nums">
+                  अर्निंग: <strong className="text-indigo-400 font-mono-acc">₹{currentTwisEarnings.toFixed(2)}</strong> ({currentTwisCount} छात्र)
+                </span>
+                <span className="text-yellow-300 font-semibold tabular-nums">
+                  लक्ष्य: {nextTwisMilestone.count} छात्र (₹{nextTwisMilestone.earnings})
+                </span>
+              </div>
+
+              <div className="w-full h-3 bg-slate-900 rounded-full p-0.5 border border-indigo-500/30 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 transition-all duration-700"
+                  style={{ width: `${Math.max(5, twisProgressPercent)}%` }}
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+                <span className="text-indigo-300 font-bold tabular-nums">{twisProgressPercent}% • {nextTwisMilestone.label}</span>
+                <span className="text-yellow-200 tabular-nums">
+                  {twisRemainingCount > 0 ? `${twisRemainingCount} रेफरल शेष (+₹${twisRemainingEarnings})` : 'उपलब्धि पूर्ण ✓'}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-400">₹150 सीधा बैंक/UPI खाते में</span>
+              <button
+                type="button"
+                onClick={() => handleSelectTab('twis')}
+                className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] rounded-lg transition cursor-pointer flex items-center gap-1 shrink-0"
+              >
+                <span>रेफर करें</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+        </div>
       </div>
         </div>
       )}

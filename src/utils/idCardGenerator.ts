@@ -49,7 +49,12 @@ export async function drawIdCardFront(
     ctx.save();
     ctx.globalAlpha = 0.08;
     const wmSize = 420;
-    ctx.drawImage(logoImg, (W - wmSize) / 2, (H - wmSize) / 2 - 30, wmSize, wmSize);
+    const wmX = (W - wmSize) / 2;
+    const wmY = (H - wmSize) / 2 - 30;
+    ctx.beginPath();
+    ctx.arc(W / 2, wmY + wmSize / 2, wmSize / 2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(logoImg, wmX, wmY, wmSize, wmSize);
     ctx.restore();
   }
 
@@ -89,14 +94,20 @@ export async function drawIdCardFront(
   ctx.lineWidth = 1.5;
   ctx.strokeRect(36, 36, W - 72, 110);
 
-  // Official ACC Gold & Blue 3D Circular Logo Emblem (Frameless, No Clipping)
+  // Official ACC GAMING 3D Circular Logo Emblem
   if (logoImg) {
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 4;
-    ctx.drawImage(logoImg, 52, 48, 84, 84);
+    ctx.beginPath();
+    ctx.arc(94, 90, 42, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(logoImg, 50, 46, 88, 88);
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(94, 90, 42, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   } else {
     ctx.fillStyle = '#f59e0b';
@@ -466,7 +477,12 @@ export async function drawIdCardBack(
     ctx.save();
     ctx.globalAlpha = 0.07;
     const wmSize = 420;
-    ctx.drawImage(logoImg, (W - wmSize) / 2, (H - wmSize) / 2 - 30, wmSize, wmSize);
+    const wmX = (W - wmSize) / 2;
+    const wmY = (H - wmSize) / 2 - 30;
+    ctx.beginPath();
+    ctx.arc(W / 2, wmY + wmSize / 2, wmSize / 2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(logoImg, wmX, wmY, wmSize, wmSize);
     ctx.restore();
   }
 
@@ -506,14 +522,20 @@ export async function drawIdCardBack(
   ctx.lineWidth = 1.5;
   ctx.strokeRect(36, 36, W - 72, 105);
 
-  // Official ACC Gold & Blue 3D Circular Logo Emblem (Frameless, No Clipping)
+  // Official ACC GAMING 3D Circular Logo Emblem
   if (logoImg) {
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 4;
-    ctx.drawImage(logoImg, 52, 46, 82, 82);
+    ctx.beginPath();
+    ctx.arc(93, 87, 41, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(logoImg, 50, 44, 86, 86);
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(93, 87, 41, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   } else {
     ctx.fillStyle = '#f59e0b';

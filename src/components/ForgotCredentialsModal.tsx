@@ -23,6 +23,8 @@ import { StorageService } from '../services/storage';
 import { openExternalUrl } from '../utils/appFeedback';
 import { hashPassword } from '../utils/passwordCrypto';
 import { apiUrl, getCachedBackendAvailability, isJsonResponse } from '../utils/apiBase';
+import { updateMemberFirebaseAuthPassword } from '../utils/firebaseAuthLink';
+import { auth } from '../services/firebase';
 
 interface ForgotCredentialsModalProps {
   onClose: () => void;
@@ -328,13 +330,21 @@ export const ForgotCredentialsModal: React.FC<ForgotCredentialsModalProps> = ({ 
 
     try {
       const hashedPass = await hashPassword(newPassword.trim());
-      const updatedData = { password: hashedPass };
+      await updateMemberFirebaseAuthPassword(foundMember.accId, newPassword.trim()).catch(() => false);
+      const activeUid = auth.currentUser?.uid;
+      const updatedData: Partial<Member> = {
+        password: hashedPass,
+        ...(activeUid ? { ownerUid: activeUid } : {}),
+      };
       StorageService.updateMember(foundMember.accId, updatedData);
-      await FirestoreService.updateMember(foundMember.accId, updatedData).catch(() => {});
+      await FirestoreService.updateMember(foundMember.accId, updatedData, {
+        ...foundMember,
+        ...updatedData,
+      }).catch(() => {});
 
       setSuccessMsg('पासवर्ड सफलतापूर्वक अपडेट कर दिया गया! पोर्टल में लॉगिन हो रहे हैं...');
       setTimeout(() => {
-        onSuccessLogin({ ...foundMember, password: hashedPass });
+        onSuccessLogin({ ...foundMember, ...updatedData });
       }, 1500);
     } catch (err) {
       console.error(err);

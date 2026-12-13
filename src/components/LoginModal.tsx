@@ -22,6 +22,7 @@ import { ClubService } from '../services/clubService';
 import { ForgotCredentialsModal } from './ForgotCredentialsModal';
 import { AccLogo } from '../assets/logo';
 import { hashPassword, verifyPassword } from '../utils/passwordCrypto';
+import { ensureMemberFirebaseAuth } from '../utils/firebaseAuthLink';
 
 interface LoginModalProps {
   onLoginSuccess: (member: Member) => void;
@@ -103,14 +104,26 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         }
       }
 
-      // Multi-device active session creation: invalidates any previously active device
-      const sessionId = StorageService.createSessionForUser(member);
-      member.activeSessionId = sessionId;
+      // 4. Link member to real Firebase Auth UID (Email/Password or Anonymous fallback — zero Google Sign-In)
+      let activeMember: Member = member;
+      const authLink = await ensureMemberFirebaseAuth(activeMember.accId, password.trim());
+      if (authLink.uid && activeMember.ownerUid !== authLink.uid) {
+        const uidUpdated = StorageService.updateMember(activeMember.accId, { ownerUid: authLink.uid });
+        activeMember = uidUpdated || { ...activeMember, ownerUid: authLink.uid };
+        await FirestoreService.updateMember(activeMember.accId, { ownerUid: authLink.uid }, activeMember).catch(() => {});
+      }
 
-      StorageService.setCurrentUser(member);
+      // Merge canonical sensitive PII & wallet data from private sub-collection
+      activeMember = await FirestoreService.mergeMemberWithPrivateProfile(activeMember).catch(() => activeMember);
+
+      // Multi-device active session creation: invalidates any previously active device
+      const sessionId = StorageService.createSessionForUser(activeMember);
+      activeMember.activeSessionId = sessionId;
+
+      StorageService.setCurrentUser(activeMember);
       StorageService.syncUnsyncedLocalMembersToCloud().catch(() => {});
-      await ClubService.getOrCreatePlayerProfile(member).catch(() => {});
-      onLoginSuccess(member);
+      await ClubService.getOrCreatePlayerProfile(activeMember).catch(() => {});
+      onLoginSuccess(activeMember);
     } catch (err) {
       console.error('Login error:', err);
       setErrorMessage('लॉगिन करने में समस्या आई। कृपया पुनः प्रयास करें।');
