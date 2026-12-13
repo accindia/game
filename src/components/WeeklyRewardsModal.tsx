@@ -155,10 +155,8 @@ export const WeeklyRewardsModal: React.FC<WeeklyRewardsModalProps> = ({
         newBalance: res.profile.coins,
       });
 
-      // Automatically close popup & move straight into Gaming Page right after claim celebration
-      autoRedirectTimerRef.current = setTimeout(() => {
-        onClaimSuccess(res.profile, res.coinsAwarded, res.isMysteryGift);
-      }, 650);
+      // Immediately close popup after claim & move to gaming page with toast confirmation
+      onClaimSuccess(res.profile, res.coinsAwarded, res.isMysteryGift);
     } catch {
       setErrorMsg('रिवॉर्ड क्लेम करने में समस्या आई। कृपया पुनः प्रयास करें।');
     } finally {

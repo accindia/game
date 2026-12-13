@@ -866,8 +866,18 @@ async function startServer() {
       return;
     }
     const dateKey = resolveDateKey(req.body?.dateKey);
+    const yesterdayKey = getPreviousDateKey(dateKey);
+    const clientLastClaim =
+      typeof req.body?.lastClaimDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.lastClaimDate.trim())
+        ? req.body.lastClaimDate.trim()
+        : '';
+    const expectedStreak = Number(req.body?.expectedStreak || 0);
     const state = loadServerState();
     const userLedger = state.rewardLedger[accId] || {};
+    if (!userLedger.lastAttendanceDate && clientLastClaim === yesterdayKey && expectedStreak >= 2 && expectedStreak <= 3650) {
+      userLedger.lastAttendanceDate = clientLastClaim;
+      userLedger.streakDays = expectedStreak - 1;
+    }
     const status = computeWeeklyStatus(userLedger, dateKey);
 
     if (status.claimedToday) {

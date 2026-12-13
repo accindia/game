@@ -253,13 +253,36 @@ export function getYesterdayLocalDateKey(now: Date = new Date()): string {
   return getLocalDateKey(prev);
 }
 
+export function getMsUntilNextLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    250
+  );
+  return Math.max(500, nextMidnight.getTime() - now.getTime());
+}
+
+export function extractLocalDateKey(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return getLocalDateKey(parsed);
+  }
+  return trimmed.slice(0, 10);
+}
+
 export function hasClaimedAttendanceToday(profile: PlayerProfile | null): boolean {
   if (!profile?.lastDailyClaimAt) return false;
   const todayLocal = getLocalDateKey();
-  const todayUtc = new Date().toISOString().slice(0, 10);
-  const parsed = new Date(profile.lastDailyClaimAt);
-  const claimLocal = Number.isNaN(parsed.getTime()) ? profile.lastDailyClaimAt.slice(0, 10) : getLocalDateKey(parsed);
-  return claimLocal === todayLocal || profile.lastDailyClaimAt.slice(0, 10) === todayLocal || profile.lastDailyClaimAt.slice(0, 10) === todayUtc;
+  return extractLocalDateKey(profile.lastDailyClaimAt) === todayLocal;
 }
 
 async function verifyClubRewardWithServer(payload: {
@@ -329,12 +352,40 @@ export const ClubService = {
   },
 
   getCachedProfile(accId: string): PlayerProfile | null {
-    return MEMORY_PROFILE_CACHE.get(sanitizeId(accId)) || null;
+    const key = sanitizeId(accId);
+    const mem = MEMORY_PROFILE_CACHE.get(key);
+    if (mem) return mem;
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(`acc_player_profile_${key}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as PlayerProfile;
+          if (parsed && parsed.accId) {
+            MEMORY_PROFILE_CACHE.set(key, parsed);
+            return parsed;
+          }
+        }
+      } catch {
+        // ignore storage parse failure
+      }
+    }
+    return null;
   },
 
   cacheProfile(profile: PlayerProfile): void {
     const key = sanitizeId(profile.accId);
     MEMORY_PROFILE_CACHE.set(key, profile);
+    if (typeof window !== 'undefined') {
+      try {
+        const compact: PlayerProfile =
+          profile.avatarUrl && profile.avatarUrl.length > 50000
+            ? { ...profile, avatarUrl: '' }
+            : profile;
+        window.localStorage.setItem(`acc_player_profile_${key}`, JSON.stringify(compact));
+      } catch {
+        // ignore quota errors
+      }
+    }
     const listeners = PROFILE_LISTENERS.get(key);
     if (listeners) {
       listeners.forEach((cb) => {
@@ -357,6 +408,29 @@ export const ClubService = {
       ]);
       if (snap && snap.exists()) {
         const data = snap.data() as PlayerProfile;
+        if (local) {
+          const localClaimKey = extractLocalDateKey(local.lastDailyClaimAt);
+          const cloudClaimKey = extractLocalDateKey(data.lastDailyClaimAt);
+          const localNewerClaim =
+            Boolean(localClaimKey) && (!cloudClaimKey || localClaimKey > cloudClaimKey);
+          const localUpdatedMs = local.updatedAt ? Date.parse(local.updatedAt) || 0 : 0;
+          const cloudUpdatedMs = data.updatedAt ? Date.parse(data.updatedAt) || 0 : 0;
+          if (localNewerClaim || (localUpdatedMs > cloudUpdatedMs && hasClaimedAttendanceToday(local) && !hasClaimedAttendanceToday(data))) {
+            const merged: PlayerProfile = {
+              ...data,
+              xp: Math.max(data.xp || 0, local.xp || 0),
+              coins: Math.max(data.coins || 0, local.coins || 0),
+              streakDays: local.streakDays,
+              lastDailyClaimAt: local.lastDailyClaimAt,
+              attendanceHistory: Array.from(
+                new Set([...(data.attendanceHistory || []), ...(local.attendanceHistory || [])])
+              ).slice(-45),
+              badges: Array.from(new Set([...(data.badges || []), ...(local.badges || [])])).slice(0, 30),
+            };
+            this.cacheProfile(merged);
+            return merged;
+          }
+        }
         this.cacheProfile(data);
         return data;
       }
@@ -440,7 +514,10 @@ export const ClubService = {
     this.cacheProfile(updated);
 
     try {
-      await setDoc(doc(db, PLAYER_PROFILES_COL, docId), JSON.parse(JSON.stringify(updated)), { merge: true });
+      await Promise.race([
+        setDoc(doc(db, PLAYER_PROFILES_COL, docId), JSON.parse(JSON.stringify(updated)), { merge: true }),
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]);
     } catch (err) {
       if (isFirestoreQuotaError(err)) markFirestoreWritePaused(err);
       else if (isFirestorePermissionError(err)) handleFirestoreError(err, OperationType.WRITE, `${PLAYER_PROFILES_COL}/${docId}`);
@@ -501,11 +578,7 @@ export const ClubService = {
     const computeLocalFallback = (): WeeklyRewardsStatus => {
       const profile = existingProfile || this.getCachedProfile(cleanId);
       const claimedToday = hasClaimedAttendanceToday(profile);
-      let lastClaimKey = '';
-      if (profile?.lastDailyClaimAt) {
-        const parsed = new Date(profile.lastDailyClaimAt);
-        lastClaimKey = Number.isNaN(parsed.getTime()) ? profile.lastDailyClaimAt.slice(0, 10) : getLocalDateKey(parsed);
-      }
+      const lastClaimKey = extractLocalDateKey(profile?.lastDailyClaimAt);
       const isStreakAlive = Boolean(profile?.lastDailyClaimAt && (lastClaimKey === dateKey || lastClaimKey === yesterdayKey));
       const streakDays = isStreakAlive ? Math.max(1, profile?.streakDays || 1) : 0;
       const nextStreak = claimedToday ? Math.max(1, streakDays) : lastClaimKey === yesterdayKey ? Math.max(1, streakDays) + 1 : 1;
@@ -547,17 +620,26 @@ export const ClubService = {
         if (data.ok) {
           const localFallback = computeLocalFallback();
           const claimedToday = Boolean(data.claimedToday || localFallback.claimedToday);
+          const serverStreak = Number(data.streakDays || 0);
+          const preferProfileStreak = localFallback.streakDays > serverStreak;
+          const resolvedStreak = Math.max(serverStreak, localFallback.streakDays);
+          const resolvedCycleDay = preferProfileStreak
+            ? localFallback.currentCycleDay
+            : Number(data.currentCycleDay || localFallback.currentCycleDay || 1);
+          const resolvedCompletedDays = claimedToday
+            ? resolvedCycleDay
+            : preferProfileStreak
+            ? localFallback.completedDays
+            : Number(data.completedDays ?? localFallback.completedDays ?? 0);
           return {
             accId: cleanId,
             dateKey,
             claimedToday,
-            shouldShowPopup: !claimedToday && Boolean(data.shouldShowPopup),
-            streakDays: Math.max(Number(data.streakDays || 0), localFallback.streakDays),
-            currentCycleDay: Number(data.currentCycleDay || localFallback.currentCycleDay || 1),
-            completedDays: claimedToday
-              ? Number(data.currentCycleDay || localFallback.currentCycleDay || 1)
-              : Number(data.completedDays ?? localFallback.completedDays ?? 0),
-            lastClaimDate: data.lastClaimDate || localFallback.lastClaimDate,
+            shouldShowPopup: !claimedToday && (explicitLogin || Boolean(data.shouldShowPopup)),
+            streakDays: resolvedStreak,
+            currentCycleDay: resolvedCycleDay,
+            completedDays: resolvedCompletedDays,
+            lastClaimDate: localFallback.lastClaimDate || data.lastClaimDate || null,
             lastMysteryCoins: data.lastMysteryCoins ?? null,
           };
         }
@@ -613,11 +695,7 @@ export const ClubService = {
     const todayKey = getLocalDateKey();
     const yesterdayKey = getYesterdayLocalDateKey();
 
-    let lastClaimKey = '';
-    if (current.lastDailyClaimAt) {
-      const parsed = new Date(current.lastDailyClaimAt);
-      lastClaimKey = Number.isNaN(parsed.getTime()) ? current.lastDailyClaimAt.slice(0, 10) : getLocalDateKey(parsed);
-    }
+    const lastClaimKey = extractLocalDateKey(current.lastDailyClaimAt);
 
     const continuedStreak = lastClaimKey === yesterdayKey;
     let nextStreak = continuedStreak ? Math.max(1, current.streakDays || 0) + 1 : 1;
@@ -635,7 +713,12 @@ export const ClubService = {
         const resp = await fetch(apiUrl('/api/club/weekly-rewards/claim'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ accId: current.accId, dateKey: todayKey }),
+          body: JSON.stringify({
+            accId: current.accId,
+            dateKey: todayKey,
+            expectedStreak: nextStreak,
+            lastClaimDate: lastClaimKey || undefined,
+          }),
           signal: controller.signal,
         });
         clearTimeout(timer);
@@ -657,8 +740,13 @@ export const ClubService = {
             error?: string;
           };
           if (resp.status === 409 || data.alreadyClaimed || data.approved === false) {
+            const synced = await this.savePlayerProfile({
+              ...current,
+              lastDailyClaimAt: current.lastDailyClaimAt || new Date().toISOString(),
+              attendanceHistory: Array.from(new Set([...(current.attendanceHistory || []), todayKey])).slice(-45),
+            });
             return {
-              profile: current,
+              profile: synced,
               alreadyClaimed: true,
               reward: null,
               coinsAwarded: 0,
@@ -669,16 +757,20 @@ export const ClubService = {
             };
           }
           if (resp.ok && data.approved) {
-            if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
-            if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
-            if (typeof data.day === 'number') {
-              rewardDay = data.day;
-              cycleIndex = Math.max(0, Math.min(DAILY_ATTENDANCE_REWARDS.length - 1, rewardDay - 1));
+            const serverStreak = Number(data.streakDays || 0);
+            if (serverStreak >= nextStreak) {
+              if (typeof data.coinsAwarded === 'number') coinsAwarded = data.coinsAwarded;
+              if (typeof data.xpAwarded === 'number') xpAwarded = data.xpAwarded;
+              if (typeof data.day === 'number') {
+                rewardDay = data.day;
+                cycleIndex = Math.max(0, Math.min(DAILY_ATTENDANCE_REWARDS.length - 1, rewardDay - 1));
+              }
+              nextStreak = serverStreak;
+              isMysteryGift = Boolean(data.isMysteryGift);
+            } else if (isMysteryGift) {
+              const pool = [60, 75, 90, 100, 125, 150];
+              coinsAwarded = pool[Math.floor(Math.random() * pool.length)];
             }
-            if (typeof data.streakDays === 'number' && data.streakDays > 0) {
-              nextStreak = data.streakDays;
-            }
-            isMysteryGift = Boolean(data.isMysteryGift);
           }
         }
       } catch {

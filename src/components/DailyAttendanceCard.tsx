@@ -16,6 +16,7 @@ import { Member, PlayerProfile } from '../types';
 import {
   ClubService,
   DAILY_ATTENDANCE_REWARDS,
+  extractLocalDateKey,
   getLocalDateKey,
   getYesterdayLocalDateKey,
   hasClaimedAttendanceToday,
@@ -59,13 +60,7 @@ export const DailyAttendanceCard: React.FC<DailyAttendanceCardProps> = ({
   const todayKey = getLocalDateKey();
   const yesterdayKey = getYesterdayLocalDateKey();
 
-  let lastClaimKey = '';
-  if (profile?.lastDailyClaimAt) {
-    const parsed = new Date(profile.lastDailyClaimAt);
-    lastClaimKey = Number.isNaN(parsed.getTime())
-      ? profile.lastDailyClaimAt.slice(0, 10)
-      : getLocalDateKey(parsed);
-  }
+  const lastClaimKey = extractLocalDateKey(profile?.lastDailyClaimAt);
 
   // Active streak only counts if user checked in today or yesterday
   const isStreakActive = Boolean(

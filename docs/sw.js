@@ -90,7 +90,7 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "revision": "4c7cba9a18f077288369e44d06f83ae6"
   }, {
     "url": "index.html",
-    "revision": "242b45f6e8fcce03549426e9b2e4241e"
+    "revision": "19baeca1b10cf03699eb47fc4b067782"
   }, {
     "url": "apple-touch-icon.png",
     "revision": "b8340803f3f513261e48546326e3e2e9"
@@ -122,10 +122,10 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/index-nV5a3IsF.css",
     "revision": null
   }, {
-    "url": "assets/index-BxSIM55C.js",
+    "url": "assets/index-Bynm50FS.js",
     "revision": null
   }, {
-    "url": "assets/idCardGenerator-7xmp7_oS.js",
+    "url": "assets/idCardGenerator-CMxDjyQr.js",
     "revision": null
   }, {
     "url": "assets/festivalPanchangEngine-Dc7yRur5.js",
@@ -140,7 +140,7 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/apiBase-BZIgQ_hn.js",
     "revision": null
   }, {
-    "url": "assets/WeeklyRewardsModal-COUmHYiI.js",
+    "url": "assets/WeeklyRewardsModal-FrvRRb82.js",
     "revision": null
   }, {
     "url": "assets/VideoTrainingModal-T7BbzORL.js",
@@ -149,19 +149,19 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/UserGuidelines-CHf9mPq3.js",
     "revision": null
   }, {
-    "url": "assets/UserDashboard-D7l-tDYm.js",
+    "url": "assets/UserDashboard-BWIfPdZI.js",
     "revision": null
   }, {
-    "url": "assets/StudentPortalGate-CXxRTokv.js",
+    "url": "assets/StudentPortalGate-DXkZEvd3.js",
     "revision": null
   }, {
-    "url": "assets/SponsorRegisterMemberModal-CaZ1282M.js",
+    "url": "assets/SponsorRegisterMemberModal-DHZxc8aW.js",
     "revision": null
   }, {
     "url": "assets/SampurnPanchangModal-DCpm539z.js",
     "revision": null
   }, {
-    "url": "assets/RegistrationModal-Dnz4M1w0.js",
+    "url": "assets/RegistrationModal-gjneycjp.js",
     "revision": null
   }, {
     "url": "assets/ReferAndEarnModal-CYYLw1bR.js",
@@ -170,25 +170,25 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/RealTimeGameBoards-CiwJBIVD.js",
     "revision": null
   }, {
-    "url": "assets/PromotionBrandingHub-DG97Evrn.js",
+    "url": "assets/PromotionBrandingHub-C_hv2oQ0.js",
     "revision": null
   }, {
     "url": "assets/PrivateChatBox-DkVITjAN.js",
     "revision": null
   }, {
-    "url": "assets/PlayerGrowthHub-BxFw029G.js",
+    "url": "assets/PlayerGrowthHub-DKALUeb1.js",
     "revision": null
   }, {
-    "url": "assets/PartyRoomView-BZ0M0bg3.js",
+    "url": "assets/PartyRoomView-CA9dnSRQ.js",
     "revision": null
   }, {
-    "url": "assets/PartyClubAndGamesHub-BQHRndno.js",
+    "url": "assets/PartyClubAndGamesHub-CZuKklXF.js",
     "revision": null
   }, {
     "url": "assets/OfficialPaymentSystem-CMwpKafd.js",
     "revision": null
   }, {
-    "url": "assets/MultiplayerGamesArena-zbQ0S55B.js",
+    "url": "assets/MultiplayerGamesArena-DPdeU-8a.js",
     "revision": null
   }, {
     "url": "assets/MomentsFeed-CaiI16tZ.js",
@@ -197,7 +197,7 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/MandatoryPasswordUpdateModal-ChC9J4TZ.js",
     "revision": null
   }, {
-    "url": "assets/LoginModal-CFwJwBUy.js",
+    "url": "assets/LoginModal-CSpICU2D.js",
     "revision": null
   }, {
     "url": "assets/LegalPages-D6zsRSzX.js",
@@ -206,13 +206,13 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/ImageCropperModal-DvhEzMqM.js",
     "revision": null
   }, {
-    "url": "assets/IdCardAccessGate-BeMsUElI.js",
+    "url": "assets/IdCardAccessGate-Q7fpMyXZ.js",
     "revision": null
   }, {
-    "url": "assets/EntertainmentServicesTab-Dr4Yi7fW.js",
+    "url": "assets/EntertainmentServicesTab-Cktiwtq7.js",
     "revision": null
   }, {
-    "url": "assets/DigitalIdCard-D5E3yvCq.js",
+    "url": "assets/DigitalIdCard-CkBdMeuP.js",
     "revision": null
   }, {
     "url": "assets/DeviceKickoutAlertModal-Hd5WsA9B.js",
@@ -221,16 +221,16 @@ define(['./workbox-a454db71'], (function (workbox) { 'use strict';
     "url": "assets/CommissionCalculator-j4fWPL01.js",
     "revision": null
   }, {
-    "url": "assets/BackgroundCustomizerModal-QUZYBczI.js",
+    "url": "assets/BackgroundCustomizerModal-15LFdoN2.js",
     "revision": null
   }, {
     "url": "assets/AvatarWith3DFrame-BI4FDkeB.js",
     "revision": null
   }, {
-    "url": "assets/AdminPanel-BszGdvK0.js",
+    "url": "assets/AdminPanel-Dsy2te5D.js",
     "revision": null
   }, {
-    "url": "assets/AccChatAndHelpHub-BmpAF1Uk.js",
+    "url": "assets/AccChatAndHelpHub-CX8x5epO.js",
     "revision": null
   }, {
     "url": "assets/aistudio/image_f4c4e85f.png",

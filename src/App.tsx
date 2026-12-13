@@ -11,7 +11,7 @@ import { getPrivacySafeDisplay } from './utils/privacyMask';
 import { ActiveWindow, Member, MultiplayerGameType, PartyRoomCategory, PlayerProfile, ScreenKey, SiteConfig } from './types';
 import { StorageService, subscribeToSync } from './services/storage';
 import { FirestoreService } from './services/firestore';
-import { ClubService, getLocalDateKey, hasClaimedAttendanceToday } from './services/clubService';
+import { ClubService, getLocalDateKey, getMsUntilNextLocalMidnight, hasClaimedAttendanceToday } from './services/clubService';
 import { showToast } from './utils/appFeedback';
 import {
   Users,
@@ -114,6 +114,7 @@ export default function App() {
   });
   const weeklyPopupCheckedRef = useRef<Set<string>>(new Set());
   const explicitLoginAccIdRef = useRef<string | null>(null);
+  const [currentLocalDateKey, setCurrentLocalDateKey] = useState<string>(() => getLocalDateKey());
 
   const persistWeeklyPopupToday = (member: Member, dateKey: string) => {
     const updatedPrefs = {
@@ -138,13 +139,45 @@ export default function App() {
     }
   }, [currentUser, activeWindow]);
 
-  // Immediate Login / Once-Per-Day Arrival Weekly Rewards Popup Trigger (Live API + Cross-Device Guard)
+  // Automatic 12:00 AM (local midnight) date rollover watcher so daily popups appear automatically after midnight
+  useEffect(() => {
+    const syncLocalDateKey = () => {
+      const latestKey = getLocalDateKey();
+      setCurrentLocalDateKey((prev) => (prev === latestKey ? prev : latestKey));
+    };
+
+    syncLocalDateKey();
+
+    const midnightDelayMs = getMsUntilNextLocalMidnight();
+    const midnightTimer = window.setTimeout(syncLocalDateKey, midnightDelayMs);
+    const intervalTimer = window.setInterval(syncLocalDateKey, 30000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'hidden') {
+        syncLocalDateKey();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearTimeout(midnightTimer);
+      window.clearInterval(intervalTimer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [currentLocalDateKey]);
+
+  // Immediate Login & Automatic After-12-AM Daily Arrival Weekly Rewards Popup Trigger
   useEffect(() => {
     if (!currentUser) return;
     if (activeWindow === 'register' || activeWindow === 'login') return;
     if (currentUser.mustUpdatePassword || gamingAuthOpen) return;
 
-    const todayKey = getLocalDateKey();
+    const todayKey = currentLocalDateKey || getLocalDateKey();
     const accKey = currentUser.accId.toUpperCase();
     const checkKey = `${accKey}:${todayKey}`;
     const isExplicitLogin = explicitLoginAccIdRef.current === accKey;
@@ -155,8 +188,6 @@ export default function App() {
       return;
     }
 
-    explicitLoginAccIdRef.current = null;
-    weeklyPopupCheckedRef.current.add(checkKey);
     let active = true;
 
     const checkAndShowWeeklyPopup = async () => {
@@ -165,6 +196,7 @@ export default function App() {
         if (!active) return;
 
         if (hasClaimedAttendanceToday(profile)) {
+          weeklyPopupCheckedRef.current.add(checkKey);
           if (currentUser.uiPreferences?.lastWeeklyPopupDate !== todayKey) {
             persistWeeklyPopupToday(currentUser, todayKey);
           }
@@ -173,6 +205,9 @@ export default function App() {
 
         const status = await ClubService.fetchWeeklyRewardsStatus(currentUser.accId, profile, isExplicitLogin);
         if (!active) return;
+
+        explicitLoginAccIdRef.current = null;
+        weeklyPopupCheckedRef.current.add(checkKey);
 
         if (status.claimedToday) {
           if (currentUser.uiPreferences?.lastWeeklyPopupDate !== todayKey) {
@@ -199,7 +234,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [currentUser?.accId, activeWindow, currentUser?.mustUpdatePassword, gamingAuthOpen]);
+  }, [currentUser?.accId, activeWindow, currentUser?.mustUpdatePassword, gamingAuthOpen, currentLocalDateKey]);
 
   // Detect ?sponsor= or ?ref= parameter from URL cleanly (zero sessionStorage)
   useEffect(() => {
@@ -1090,12 +1125,16 @@ export default function App() {
             claimedToday={weeklyModal.claimedToday}
             onClose={() => {
               const todayKey = getLocalDateKey();
+              explicitLoginAccIdRef.current = null;
+              weeklyPopupCheckedRef.current.add(`${currentUser.accId.toUpperCase()}:${todayKey}`);
               setWeeklyModal((prev) => ({ ...prev, open: false }));
               ClubService.dismissWeeklyPopupToday(currentUser.accId).catch(() => {});
               persistWeeklyPopupToday(currentUser, todayKey);
             }}
             onClaimSuccess={(updatedProfile, coinsAwarded) => {
               const todayKey = getLocalDateKey();
+              explicitLoginAccIdRef.current = null;
+              weeklyPopupCheckedRef.current.add(`${currentUser.accId.toUpperCase()}:${todayKey}`);
               setWeeklyModal((prev) => ({
                 ...prev,
                 open: false,
