@@ -22,7 +22,7 @@ import {
   Clock,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { DailyVoiceActivityStatus, Member, MultiplayerGameType, PartyRoomCategory, PlayerProfile } from '../types';
+import { DailyVoiceActivityStatus, GameRoomVariant, Member, PartyRoomCategory, PlayerProfile } from '../types';
 import { ClubService, computeLevelInfo, getLocalDateKey } from '../services/clubService';
 import { AccLogo } from '../assets/logo';
 import { SoundFX } from '../utils/soundFx';
@@ -39,7 +39,7 @@ interface PartyClubAndGamesHubProps {
   onGoToRegister: () => void;
   embeddedInDashboard?: boolean;
   initialTab?: ClubTab;
-  initialGame?: MultiplayerGameType | null;
+  initialGame?: GameRoomVariant | null;
   initialVoiceChannel?: { category: PartyRoomCategory; title: string } | null;
   unreadNotifications?: number;
   walletBalance?: number;

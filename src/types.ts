@@ -602,6 +602,32 @@ export type MultiplayerGameType =
   | 'draw_guess'
   | 'mic_grab';
 
+export type GameRoomVariant =
+  | MultiplayerGameType
+  | 'space_werewolf'
+  | 'crazy_alpaca'
+  | 'jackaroo';
+
+export type GameRoomThemeId =
+  | 'royal_navy'
+  | 'emerald_felt'
+  | 'neon_cyber'
+  | 'sunset_gold'
+  | 'cosmic_space'
+  | 'cherry_studio';
+
+export interface CustomGameRoomDesign {
+  roomTitle?: string;
+  themeId: GameRoomThemeId;
+  privacy: 'public' | 'private';
+  inviteCode?: string;
+  maxPlayers: number;
+  entryCoins: number;
+  rounds: number;
+  allowBots: boolean;
+  customRuleTag?: string;
+}
+
 export interface MultiplayerGamePlayer {
   accId: string;
   fullName: string;

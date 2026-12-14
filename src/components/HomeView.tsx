@@ -7,7 +7,6 @@ import {
   Gamepad2,
   Coins,
   ExternalLink,
-  Sparkles,
   Volume2,
   ShieldCheck,
   Lock,
@@ -17,10 +16,11 @@ import {
   ArrowRight,
   Mic,
 } from 'lucide-react';
-import { ActiveWindow, Member, MultiplayerGameType, PartyRoomCategory, PlayerProfile, SiteConfig } from '../types';
+import { ActiveWindow, GameRoomVariant, Member, PartyRoomCategory, PlayerProfile, SiteConfig } from '../types';
 import { ClubService } from '../services/clubService';
 import { AccLogo } from '../assets/logo';
 import { getPrivacySafeDisplay } from '../utils/privacyMask';
+import { DEDICATED_GAMES, DedicatedGameSpec } from '../utils/gameCatalog';
 import voiceRoomSpecialBg from '../assets/images/voice_room_special_bg_1796612136300.jpg';
 
 interface HomeViewProps {
@@ -34,182 +34,140 @@ interface HomeViewProps {
   onOpenBgCustomizer?: () => void;
   onRequireGamingAuth?: (contextLabel: string, pendingTarget?: {
     type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
-    gameId?: MultiplayerGameType;
+    gameId?: GameRoomVariant;
     voiceChannel?: { category: PartyRoomCategory; title: string };
   }) => void;
-  onLaunchGame?: (gameId: MultiplayerGameType) => void;
+  onLaunchGame?: (gameId: GameRoomVariant) => void;
   onLaunchClubTab?: (
     tab: 'party' | 'games' | 'entertainment' | 'growth',
     voiceChannel?: { category: PartyRoomCategory; title: string } | null
   ) => void;
 }
 
-interface WePlayBannerCard {
-  id: string;
-  title: string;
-  mappedGame: MultiplayerGameType;
-  gradient: string;
-  border: string;
-  shadow: string;
-  mascotSvg: React.ReactNode;
-}
-
-const WEPLAY_GAME_CARDS: WePlayBannerCard[] = [
-  {
-    id: 'space_werewolf',
-    title: 'Space Werewolf',
-    mappedGame: 'whos_spy',
-    gradient: 'from-[#818cf8] via-[#6366f1] to-[#4f46e5]',
-    border: 'border-indigo-300/70',
-    shadow: 'shadow-[0_4px_0_#3730a3]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <circle cx="32" cy="34" r="21" fill="#e0e7ff" stroke="#312e81" strokeWidth="2.5" />
-        <rect x="19" y="22" width="26" height="16" rx="8" fill="#1e1b4b" stroke="#38bdf8" strokeWidth="2" />
-        <circle cx="27" cy="30" r="2.6" fill="#38bdf8" />
-        <circle cx="37" cy="30" r="2.6" fill="#38bdf8" />
-        <path d="M20 15 L25 22 L16 22 Z" fill="#c7d2fe" stroke="#312e81" strokeWidth="1.5" />
-        <path d="M44 15 L39 22 L48 22 Z" fill="#c7d2fe" stroke="#312e81" strokeWidth="1.5" />
-        <path d="M22 47 C22 42 42 42 42 47 L44 56 L20 56 Z" fill="#ffffff" stroke="#312e81" strokeWidth="2" />
-      </svg>
-    ),
-  },
-  {
-    id: 'oh_my_card',
-    title: 'Oh My Card',
-    mappedGame: 'number_clash',
-    gradient: 'from-[#a3e635] via-[#84cc16] to-[#65a30d]',
-    border: 'border-lime-200/80',
-    shadow: 'shadow-[0_4px_0_#3f6212]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <g transform="rotate(-12 24 34)">
-          <rect x="12" y="14" width="24" height="34" rx="4" fill="#fffbeb" stroke="#3f6212" strokeWidth="2" />
-          <text x="24" y="34" textAnchor="middle" fontSize="14" fontWeight="900" fill="#ef4444">A</text>
-        </g>
-        <g transform="rotate(10 38 32)">
-          <rect x="24" y="12" width="26" height="36" rx="4" fill="#ffffff" stroke="#3f6212" strokeWidth="2" />
-          <path d="M37 24 L42 30 L37 36 L32 30 Z" fill="#10b981" />
-          <circle cx="30" cy="19" r="2" fill="#f59e0b" />
-        </g>
-      </svg>
-    ),
-  },
-  {
-    id: 'ludo',
-    title: 'Ludo',
-    mappedGame: 'ludo_sprint',
-    gradient: 'from-[#c084fc] via-[#9333ea] to-[#7e22ce]',
-    border: 'border-purple-300/80',
-    shadow: 'shadow-[0_4px_0_#581c87]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <path d="M22 50 C22 39 27 30 27 25 A6 6 0 1 1 17 25 C17 30 22 39 22 50 Z" fill="#f43f5e" stroke="#ffffff" strokeWidth="2" />
-        <g transform="rotate(12 43 36)">
-          <rect x="30" y="22" width="24" height="24" rx="5" fill="#ffffff" stroke="#4c1d95" strokeWidth="2" />
-          <circle cx="36" cy="28" r="2.2" fill="#dc2626" />
-          <circle cx="48" cy="28" r="2.2" fill="#1e293b" />
-          <circle cx="42" cy="34" r="2.2" fill="#1e293b" />
-          <circle cx="36" cy="40" r="2.2" fill="#1e293b" />
-          <circle cx="48" cy="40" r="2.2" fill="#dc2626" />
-        </g>
-      </svg>
-    ),
-  },
-  {
-    id: 'guess_drawing',
-    title: 'Guess My Drawing',
-    mappedGame: 'draw_guess',
-    gradient: 'from-[#86efac] via-[#4ade80] to-[#16a34a]',
-    border: 'border-emerald-200/80',
-    shadow: 'shadow-[0_4px_0_#14532d]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <rect x="14" y="18" width="34" height="28" rx="6" fill="#fef3c7" stroke="#14532d" strokeWidth="2" />
-        <g transform="rotate(-35 38 30)">
-          <rect x="31" y="10" width="11" height="32" rx="2" fill="#f59e0b" stroke="#78350f" strokeWidth="1.8" />
-          <polygon points="31,42 42,42 36.5,51" fill="#fde68a" stroke="#78350f" strokeWidth="1.5" />
-          <rect x="31" y="8" width="11" height="6" rx="2" fill="#fb7185" />
-        </g>
-      </svg>
-    ),
-  },
-  {
-    id: 'bingo',
-    title: 'Bingo',
-    mappedGame: 'lucky_bingo',
-    gradient: 'from-[#93c5fd] via-[#6366f1] to-[#4338ca]',
-    border: 'border-blue-200/80',
-    shadow: 'shadow-[0_4px_0_#312e81]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <rect x="13" y="15" width="30" height="30" rx="6" fill="#312e81" stroke="#ffffff" strokeWidth="2" />
-        <circle cx="21" cy="23" r="3.5" fill="#fbbf24" />
-        <circle cx="33" cy="23" r="3.5" fill="#38bdf8" />
-        <circle cx="21" cy="35" r="3.5" fill="#f472b6" />
-        <circle cx="33" cy="35" r="3.5" fill="#34d399" />
-        <circle cx="46" cy="43" r="9.5" fill="#fef08a" stroke="#b45309" strokeWidth="2" />
-        <text x="46" y="47" textAnchor="middle" fontSize="10" fontWeight="900" fill="#78350f">7</text>
-      </svg>
-    ),
-  },
-  {
-    id: 'mic_grab',
-    title: 'Mic Grab',
-    mappedGame: 'mic_grab',
-    gradient: 'from-[#fda4af] via-[#f43f5e] to-[#e11d48]',
-    border: 'border-rose-200/80',
-    shadow: 'shadow-[0_4px_0_#881337]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <g transform="rotate(25 34 32)">
-          <rect x="26" y="12" width="16" height="22" rx="8" fill="#fbbf24" stroke="#ffffff" strokeWidth="2" />
-          <line x1="26" y1="22" x2="42" y2="22" stroke="#9f1239" strokeWidth="2" />
-          <rect x="30" y="34" width="8" height="18" rx="3" fill="#1e293b" stroke="#ffffff" strokeWidth="1.5" />
-        </g>
-        <circle cx="18" cy="20" r="3" fill="#fef08a" />
-        <circle cx="50" cy="42" r="2.5" fill="#fef08a" />
-      </svg>
-    ),
-  },
-  {
-    id: 'crazy_alpaca',
-    title: 'Crazy Alpaca',
-    mappedGame: 'ludo_sprint',
-    gradient: 'from-[#bef264] via-[#65a30d] to-[#15803d]',
-    border: 'border-lime-200/80',
-    shadow: 'shadow-[0_4px_0_#14532d]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <ellipse cx="34" cy="42" rx="14" ry="13" fill="#ffffff" stroke="#14532d" strokeWidth="2" />
-        <rect x="26" y="14" width="16" height="24" rx="8" fill="#ffffff" stroke="#14532d" strokeWidth="2" />
-        <ellipse cx="29" cy="11" rx="2.5" ry="6" fill="#fef3c7" stroke="#14532d" strokeWidth="1.5" />
-        <ellipse cx="39" cy="11" rx="2.5" ry="6" fill="#fef3c7" stroke="#14532d" strokeWidth="1.5" />
-        <circle cx="30" cy="23" r="2" fill="#0f172a" />
-        <circle cx="38" cy="23" r="2" fill="#0f172a" />
-        <rect x="27" y="34" width="14" height="4" rx="2" fill="#38bdf8" />
-      </svg>
-    ),
-  },
-  {
-    id: 'jackaroo',
-    title: 'Jackaroo',
-    mappedGame: 'tictactoe',
-    gradient: 'from-[#fde047] via-[#f59e0b] to-[#d97706]',
-    border: 'border-amber-200/80',
-    shadow: 'shadow-[0_4px_0_#78350f]',
-    mascotSvg: (
-      <svg viewBox="0 0 64 64" className="w-11 h-11 sm:w-13 sm:h-13 drop-shadow-md">
-        <circle cx="34" cy="34" r="18" fill="#fef3c7" stroke="#92400e" strokeWidth="2.5" />
-        <circle cx="27" cy="28" r="5" fill="#ef4444" stroke="#ffffff" strokeWidth="1.5" />
-        <circle cx="41" cy="28" r="5" fill="#2563eb" stroke="#ffffff" strokeWidth="1.5" />
-        <circle cx="27" cy="40" r="5" fill="#10b981" stroke="#ffffff" strokeWidth="1.5" />
-        <circle cx="41" cy="40" r="5" fill="#f59e0b" stroke="#ffffff" strokeWidth="1.5" />
-        <polygon points="24,14 28,20 34,12 40,20 44,14 42,22 26,22" fill="#fbbf24" stroke="#78350f" strokeWidth="1.5" />
-      </svg>
-    ),
-  },
-];
+const MASCOT_BY_VARIANT: Record<GameRoomVariant, React.ReactNode> = {
+  whos_spy: (
+    <svg viewBox="0 0 80 72" className="w-14 h-12 sm:w-16 sm:h-14 shrink-0 drop-shadow-md">
+      <ellipse cx="40" cy="64" rx="22" ry="6" fill="#0f172a" opacity="0.25" />
+      <path d="M22 62 C22 46 58 46 58 62 Z" fill="#1e293b" stroke="#ffffff" strokeWidth="2" />
+      <circle cx="40" cy="36" r="14" fill="#fed7aa" stroke="#0f172a" strokeWidth="2" />
+      <rect x="27" y="31" width="11" height="7" rx="2" fill="#0f172a" />
+      <rect x="42" y="31" width="11" height="7" rx="2" fill="#0f172a" />
+      <line x1="38" y1="34" x2="42" y2="34" stroke="#0f172a" strokeWidth="2" />
+      <ellipse cx="40" cy="23" rx="22" ry="5" fill="#334155" stroke="#0f172a" strokeWidth="2" />
+      <path d="M27 22 L30 9 L50 9 L53 22 Z" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
+      <rect x="28" y="18" width="24" height="3.5" fill="#fbbf24" />
+    </svg>
+  ),
+  space_werewolf: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <circle cx="32" cy="34" r="20" fill="#e0e7ff" stroke="#1e1b4b" strokeWidth="2.5" />
+      <rect x="19" y="22" width="26" height="15" rx="7.5" fill="#0f172a" stroke="#38bdf8" strokeWidth="2" />
+      <circle cx="27" cy="29.5" r="2.5" fill="#38bdf8" />
+      <circle cx="37" cy="29.5" r="2.5" fill="#38bdf8" />
+      <path d="M20 15 L25 22 L16 22 Z" fill="#c7d2fe" stroke="#1e1b4b" strokeWidth="1.5" />
+      <path d="M44 15 L39 22 L48 22 Z" fill="#c7d2fe" stroke="#1e1b4b" strokeWidth="1.5" />
+      <path d="M22 46 C22 41 42 41 42 46 L44 55 L20 55 Z" fill="#ffffff" stroke="#1e1b4b" strokeWidth="2" />
+    </svg>
+  ),
+  number_clash: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <g transform="rotate(-12 24 34)">
+        <rect x="12" y="14" width="24" height="34" rx="4" fill="#fffbeb" stroke="#064e3b" strokeWidth="2" />
+        <text x="24" y="34" textAnchor="middle" fontSize="14" fontWeight="900" fill="#dc2626">A</text>
+      </g>
+      <g transform="rotate(10 38 32)">
+        <rect x="24" y="12" width="26" height="36" rx="4" fill="#ffffff" stroke="#064e3b" strokeWidth="2" />
+        <path d="M37 24 L42 30 L37 36 L32 30 Z" fill="#059669" />
+        <circle cx="30" cy="19" r="2" fill="#d97706" />
+      </g>
+    </svg>
+  ),
+  ludo_sprint: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <path d="M22 50 C22 39 27 30 27 25 A6 6 0 1 1 17 25 C17 30 22 39 22 50 Z" fill="#fb7185" stroke="#ffffff" strokeWidth="2" />
+      <g transform="rotate(12 43 36)">
+        <rect x="30" y="22" width="24" height="24" rx="5" fill="#ffffff" stroke="#4c1d95" strokeWidth="2" />
+        <circle cx="36" cy="28" r="2.2" fill="#dc2626" />
+        <circle cx="48" cy="28" r="2.2" fill="#0f172a" />
+        <circle cx="42" cy="34" r="2.2" fill="#0f172a" />
+        <circle cx="36" cy="40" r="2.2" fill="#0f172a" />
+        <circle cx="48" cy="40" r="2.2" fill="#dc2626" />
+      </g>
+    </svg>
+  ),
+  draw_guess: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <rect x="14" y="18" width="34" height="28" rx="6" fill="#fef3c7" stroke="#134e4a" strokeWidth="2" />
+      <g transform="rotate(-35 38 30)">
+        <rect x="31" y="10" width="11" height="32" rx="2" fill="#f59e0b" stroke="#78350f" strokeWidth="1.8" />
+        <polygon points="31,42 42,42 36.5,51" fill="#fde68a" stroke="#78350f" strokeWidth="1.5" />
+        <rect x="31" y="8" width="11" height="6" rx="2" fill="#fb7185" />
+      </g>
+    </svg>
+  ),
+  lucky_bingo: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <rect x="13" y="15" width="30" height="30" rx="6" fill="#1e1b4b" stroke="#ffffff" strokeWidth="2" />
+      <circle cx="21" cy="23" r="3.5" fill="#fbbf24" />
+      <circle cx="33" cy="23" r="3.5" fill="#38bdf8" />
+      <circle cx="21" cy="35" r="3.5" fill="#f472b6" />
+      <circle cx="33" cy="35" r="3.5" fill="#34d399" />
+      <circle cx="46" cy="43" r="9.5" fill="#fef08a" stroke="#b45309" strokeWidth="2" />
+      <text x="46" y="47" textAnchor="middle" fontSize="10" fontWeight="900" fill="#78350f">7</text>
+    </svg>
+  ),
+  mic_grab: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <g transform="rotate(25 34 32)">
+        <rect x="26" y="12" width="16" height="22" rx="8" fill="#fbbf24" stroke="#ffffff" strokeWidth="2" />
+        <line x1="26" y1="22" x2="42" y2="22" stroke="#9f1239" strokeWidth="2" />
+        <rect x="30" y="34" width="8" height="18" rx="3" fill="#0f172a" stroke="#ffffff" strokeWidth="1.5" />
+      </g>
+      <circle cx="18" cy="20" r="3" fill="#fef08a" />
+      <circle cx="50" cy="42" r="2.5" fill="#fef08a" />
+    </svg>
+  ),
+  crazy_alpaca: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <ellipse cx="34" cy="42" rx="14" ry="13" fill="#ffffff" stroke="#1a2e05" strokeWidth="2" />
+      <rect x="26" y="14" width="16" height="24" rx="8" fill="#ffffff" stroke="#1a2e05" strokeWidth="2" />
+      <ellipse cx="29" cy="11" rx="2.5" ry="6" fill="#fef3c7" stroke="#1a2e05" strokeWidth="1.5" />
+      <ellipse cx="39" cy="11" rx="2.5" ry="6" fill="#fef3c7" stroke="#1a2e05" strokeWidth="1.5" />
+      <circle cx="30" cy="23" r="2" fill="#0f172a" />
+      <circle cx="38" cy="23" r="2" fill="#0f172a" />
+      <rect x="27" y="34" width="14" height="4" rx="2" fill="#38bdf8" />
+    </svg>
+  ),
+  jackaroo: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <circle cx="34" cy="34" r="18" fill="#fef3c7" stroke="#451a03" strokeWidth="2.5" />
+      <circle cx="27" cy="28" r="5" fill="#ef4444" stroke="#ffffff" strokeWidth="1.5" />
+      <circle cx="41" cy="28" r="5" fill="#2563eb" stroke="#ffffff" strokeWidth="1.5" />
+      <circle cx="27" cy="40" r="5" fill="#10b981" stroke="#ffffff" strokeWidth="1.5" />
+      <circle cx="41" cy="40" r="5" fill="#f59e0b" stroke="#ffffff" strokeWidth="1.5" />
+      <polygon points="24,14 28,20 34,12 40,20 44,14 42,22 26,22" fill="#fbbf24" stroke="#451a03" strokeWidth="1.5" />
+    </svg>
+  ),
+  quiz_battle: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <circle cx="32" cy="32" r="20" fill="#ede9fe" stroke="#2e1065" strokeWidth="2.5" />
+      <text x="32" y="40" textAnchor="middle" fontSize="24" fontWeight="900" fill="#5b21b6">?</text>
+      <circle cx="49" cy="16" r="5" fill="#fbbf24" stroke="#2e1065" strokeWidth="1.8" />
+    </svg>
+  ),
+  tictactoe: (
+    <svg viewBox="0 0 64 64" className="w-11 h-11 drop-shadow-md">
+      <rect x="12" y="12" width="40" height="40" rx="8" fill="#f0f9ff" stroke="#082f49" strokeWidth="2.2" />
+      <line x1="25" y1="14" x2="25" y2="50" stroke="#94a3b8" strokeWidth="2" />
+      <line x1="39" y1="14" x2="39" y2="50" stroke="#94a3b8" strokeWidth="2" />
+      <line x1="14" y1="25" x2="50" y2="25" stroke="#94a3b8" strokeWidth="2" />
+      <line x1="14" y1="39" x2="50" y2="39" stroke="#94a3b8" strokeWidth="2" />
+      <text x="18.5" y="22.5" textAnchor="middle" fontSize="10" fontWeight="900" fill="#0284c7">X</text>
+      <text x="45.5" y="47" textAnchor="middle" fontSize="10" fontWeight="900" fill="#e11d48">O</text>
+      <text x="32" y="35.5" textAnchor="middle" fontSize="10" fontWeight="900" fill="#0284c7">X</text>
+    </svg>
+  ),
+};
 
 const FEATURED_VOICE_ROOMS: {
   id: string;
@@ -217,7 +175,6 @@ const FEATURED_VOICE_ROOMS: {
   category: PartyRoomCategory;
   tag: string;
   users: string;
-  badgeBg: string;
 }[] = [
   {
     id: 'vr-party',
@@ -225,7 +182,6 @@ const FEATURED_VOICE_ROOMS: {
     category: 'party',
     tag: 'HOT LIVE',
     users: 'Live Audio',
-    badgeBg: 'bg-pink-500/85 text-white',
   },
   {
     id: 'vr-music',
@@ -233,7 +189,6 @@ const FEATURED_VOICE_ROOMS: {
     category: 'music',
     tag: 'DJ STAGE',
     users: 'Live Audio',
-    badgeBg: 'bg-sky-500/85 text-white',
   },
   {
     id: 'vr-squad',
@@ -241,7 +196,6 @@ const FEATURED_VOICE_ROOMS: {
     category: 'gaming',
     tag: 'GAMING',
     users: 'Live Audio',
-    badgeBg: 'bg-emerald-500/85 text-white',
   },
 ];
 
@@ -290,13 +244,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
-  const handleGameCardClick = (title: string, gameId: MultiplayerGameType) => {
+  const handleGameCardClick = (spec: DedicatedGameSpec) => {
     if (!currentUser) {
-      onRequireGamingAuth?.(`🎮 ${title}`, { type: 'game', gameId });
+      onRequireGamingAuth?.(`🎮 ${spec.title}`, { type: 'game', gameId: spec.variant });
       return;
     }
     if (onLaunchGame) {
-      onLaunchGame(gameId);
+      onLaunchGame(spec.variant);
     } else {
       onNavigate('club');
     }
@@ -327,11 +281,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const safeSponsor =
     !currentUser && referralSponsor ? getPrivacySafeDisplay(referralSponsor, true) : null;
+  const featuredGame = DEDICATED_GAMES[0];
+  const gridGames = DEDICATED_GAMES.slice(1);
 
   return (
     <div className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain px-1 sm:px-3 py-1.5 sm:py-3">
       <div className="w-full max-w-5xl mx-auto flex flex-col gap-3 sm:gap-4 pb-4">
-        {/* MASKED SPONSOR INVITE BAR (Shown only when visitor arrives via ?sponsor= link) */}
+        {/* MASKED SPONSOR INVITE BAR */}
         {safeSponsor && (
           <div className="w-full bg-white/95 backdrop-blur-md border border-amber-300 rounded-2xl px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2.5 flex-wrap">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -478,6 +434,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <img
             src={voiceRoomSpecialBg}
             alt="Live Voice Room Stage Background"
+            referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#16083b]/95 via-[#2e1065]/82 to-[#172554]/92" />
@@ -520,7 +477,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
             </div>
 
-            {/* 3 Responsive Voice Channels (1 col on narrow phones, 3 cols on sm+) */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
               {FEATURED_VOICE_ROOMS.map((room) => (
                 <button
@@ -552,75 +508,65 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
 
-        {/* 3. GAMES DIRECTORY SECTION */}
+        {/* 3. CLEAN WEPLAY-STYLE PARTY GAMES DIRECTORY (11 DEDICATED GAME ROOMS) */}
         <section className="w-full bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200/90 p-3 sm:p-4 shadow-xs space-y-3 text-slate-900">
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
             <div className="flex items-baseline gap-2 min-w-0">
               <h2 className="text-sm sm:text-base font-black text-slate-900">
                 पार्टी गेम्स (Party Games)
               </h2>
               <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-                9 मल्टीप्लेयर गेम्स
+                {DEDICATED_GAMES.length} अलग-अलग गेमिंग रूम्स
               </span>
             </div>
             <button
               type="button"
-              onClick={() => handleTopActionClick('records', '🎮 Game Records & Rooms')}
+              onClick={() => handleTopActionClick('records', '🎨 कस्टम रूम व लाइव लॉबी')}
               className="text-xs font-bold text-violet-700 hover:text-violet-900 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Game Records →</span>
+              <span>अपना रूम बनाएं / सभी गेम्स →</span>
             </button>
           </div>
 
-          {/* Featured Banner: Who's the Spy */}
+          {/* Featured Top Banner: Who's the Spy? */}
           <button
             type="button"
-            onClick={() => handleGameCardClick("Who's the Spy", 'whos_spy')}
-            className="w-full relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0284c7] via-[#2563eb] to-[#1e40af] border border-sky-300/60 shadow-sm hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-4 sm:px-6 py-3 flex items-center justify-between gap-4 text-left text-white"
+            onClick={() => handleGameCardClick(featuredGame)}
+            className={`w-full relative overflow-hidden rounded-2xl bg-gradient-to-r ${featuredGame.homeGradient} border ${featuredGame.homeBorder} ${featuredGame.homeShadow} hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-4 sm:px-6 py-3.5 flex items-center justify-between gap-4 text-left text-white`}
           >
             <div className="space-y-1 min-w-0">
-              <span className="text-[10.5px] font-black uppercase tracking-wider text-yellow-300 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 shrink-0" /> Featured Party Game
+              <span className="text-[11px] font-extrabold text-amber-300 tracking-wide block">
+                Featured Party Room · 4 Players Live
               </span>
               <h3 className="text-base sm:text-lg font-black tracking-tight">
-                Who&apos;s the Spy
+                {featuredGame.title}
               </h3>
               <p className="text-xs text-sky-100 font-medium">
-                सुराग पहचानें और जासूस पकड़ें • 4 Players Live
+                सुराग पहचानें और जासूस पकड़ें · रूम डिज़ाइन व AI मोड उपलब्ध
               </p>
             </div>
-            <svg viewBox="0 0 80 72" className="w-14 h-12 sm:w-16 sm:h-14 shrink-0 drop-shadow-md">
-              <ellipse cx="40" cy="64" rx="22" ry="6" fill="#0f172a" opacity="0.25" />
-              <path d="M22 62 C22 46 58 46 58 62 Z" fill="#1e293b" stroke="#ffffff" strokeWidth="2" />
-              <circle cx="40" cy="36" r="14" fill="#fed7aa" stroke="#0f172a" strokeWidth="2" />
-              <rect x="27" y="31" width="11" height="7" rx="2" fill="#0f172a" />
-              <rect x="42" y="31" width="11" height="7" rx="2" fill="#0f172a" />
-              <line x1="38" y1="34" x2="42" y2="34" stroke="#0f172a" strokeWidth="2" />
-              <ellipse cx="40" cy="23" rx="22" ry="5" fill="#334155" stroke="#0f172a" strokeWidth="2" />
-              <path d="M27 22 L30 9 L50 9 L53 22 Z" fill="#1e293b" stroke="#0f172a" strokeWidth="2" />
-              <rect x="28" y="18" width="24" height="3.5" fill="#fbbf24" />
-            </svg>
+            {MASCOT_BY_VARIANT[featuredGame.variant]}
           </button>
 
-          {/* 8 Party Games Grid: 2 Cols Mobile / 4 Cols Desktop */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-            {WEPLAY_GAME_CARDS.map((card) => (
+          {/* 10 Clean Symmetric Dedicated Game Cards (2 Cols Mobile / 5 Cols Desktop) */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {gridGames.map((spec) => (
               <button
-                key={card.id}
+                key={spec.variant}
                 type="button"
-                onClick={() => handleGameCardClick(card.title, card.mappedGame)}
-                className={`relative overflow-hidden rounded-xl bg-gradient-to-br ${card.gradient} border ${card.border} ${card.shadow} hover:brightness-105 active:translate-y-0.5 transition cursor-pointer px-3 py-2.5 flex items-center justify-between gap-2 text-left text-white min-h-[68px]`}
+                onClick={() => handleGameCardClick(spec)}
+                className={`relative overflow-hidden rounded-xl bg-gradient-to-br ${spec.homeGradient} border ${spec.homeBorder} ${spec.homeShadow} hover:brightness-108 active:translate-y-0.5 transition cursor-pointer px-3 py-3 flex items-center justify-between gap-2 text-left text-white min-h-[74px]`}
               >
                 <div className="flex-1 min-w-0 z-10">
                   <span className="text-xs sm:text-[13px] font-black leading-snug drop-shadow-xs block break-words">
-                    {card.title}
+                    {spec.shortTitle}
                   </span>
-                  <span className="text-[10px] font-bold text-white/90 block mt-0.5">
-                    {currentUser ? 'Play Now ▶' : 'Join & Play'}
+                  <span className="text-[10.5px] font-semibold text-white/85 block mt-0.5 truncate">
+                    {spec.tagline}
                   </span>
                 </div>
-                <div className="shrink-0">{card.mascotSvg}</div>
+                <div className="shrink-0">{MASCOT_BY_VARIANT[spec.variant]}</div>
               </button>
             ))}
           </div>

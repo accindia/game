@@ -16,6 +16,24 @@ export type MultiplayerGameType =
   | 'draw_guess'
   | 'mic_grab';
 
+export type GameRoomVariant =
+  | MultiplayerGameType
+  | 'space_werewolf'
+  | 'crazy_alpaca'
+  | 'jackaroo';
+
+export interface CustomGameRoomDesign {
+  roomTitle?: string;
+  themeId?: string;
+  privacy?: 'public' | 'private';
+  inviteCode?: string;
+  maxPlayers?: number;
+  entryCoins?: number;
+  rounds?: number;
+  allowBots?: boolean;
+  customRuleTag?: string;
+}
+
 export interface GamePlayerState {
   accId: string;
   fullName: string;
@@ -293,26 +311,114 @@ function broadcastMatches(updatedMatch?: MultiplayerGameMatch): void {
   broadcastWsEvent({ type: 'matches:sync', matches: sorted, onlineCount: Math.max(1, wsClients.size) });
 }
 
-function buildInitialBoardState(gameType: MultiplayerGameType): string {
+const JACKAROO_CARD_DECK = [1, 2, 3, 4, 6, 8];
+
+function drawJackarooHand(): number[] {
+  return Array.from({ length: 4 }, () => JACKAROO_CARD_DECK[Math.floor(Math.random() * JACKAROO_CARD_DECK.length)]);
+}
+
+function getVariantTitle(gameType: MultiplayerGameType, variant?: GameRoomVariant): string {
+  if (variant === 'space_werewolf') return 'Space Werewolf (स्पेस वेयरवुल्फ़)';
+  if (variant === 'crazy_alpaca') return 'Crazy Alpaca (अल्पाका डैश)';
+  if (variant === 'jackaroo') return 'Jackaroo Royal (जैकरू मार्बल्स)';
+  return GAME_META[gameType].title;
+}
+
+function parseMetaFromBoardState(boardState: string): {
+  variant?: GameRoomVariant;
+  roomDesign?: CustomGameRoomDesign;
+} {
+  try {
+    const parsed = JSON.parse(boardState || '{}') as {
+      variant?: GameRoomVariant;
+      roomDesign?: CustomGameRoomDesign;
+    };
+    return {
+      ...(parsed.variant ? { variant: parsed.variant } : {}),
+      ...(parsed.roomDesign ? { roomDesign: parsed.roomDesign } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+function withPreservedMeta(
+  prevBoardState: string,
+  nextState: Record<string, unknown>
+): string {
+  const meta = parseMetaFromBoardState(prevBoardState);
+  return JSON.stringify({
+    ...meta,
+    ...nextState,
+  });
+}
+
+function buildInitialBoardState(
+  gameType: MultiplayerGameType,
+  variant?: GameRoomVariant,
+  roomDesign?: CustomGameRoomDesign,
+  players: GamePlayerState[] = []
+): string {
+  const metaPrefix: Record<string, unknown> = {
+    ...(variant ? { variant } : {}),
+    ...(roomDesign ? { roomDesign } : {}),
+  };
+
+  if (variant === 'jackaroo') {
+    const hands: Record<string, number[]> = {};
+    players.forEach((p) => {
+      hands[p.accId] = drawJackarooHand();
+    });
+    return JSON.stringify({
+      ...metaPrefix,
+      hands,
+      lastCard: null,
+      log: '💎 जैकरू मार्बल टेबल तैयार! कार्ड खेलकर मार्बल आगे बढ़ाएं।',
+    });
+  }
+
+  if (variant === 'crazy_alpaca') {
+    const stamina: Record<string, number> = {};
+    players.forEach((p) => {
+      stamina[p.accId] = 100;
+    });
+    return JSON.stringify({
+      ...metaPrefix,
+      stamina,
+      lastMove: '',
+      log: '🦙 अल्पाका रेस ट्रैक तैयार! ट्रॉट, टर्बो डैश या हॉप चुनें!',
+    });
+  }
+
   if (gameType === 'tictactoe') {
-    return JSON.stringify({ cells: Array(9).fill(null), winLine: null, isDraw: false });
+    return JSON.stringify({ ...metaPrefix, cells: Array(9).fill(null), winLine: null, isDraw: false });
   }
   if (gameType === 'ludo_sprint') {
-    return JSON.stringify({ lastDice: null, log: 'सभी खिलाड़ियों के तैयार होने का इंतज़ार...' });
+    return JSON.stringify({ ...metaPrefix, lastDice: null, log: 'सभी खिलाड़ियों के तैयार होने का इंतज़ार...' });
   }
   if (gameType === 'quiz_battle') {
-    return JSON.stringify({ answers: {} });
+    return JSON.stringify({ ...metaPrefix, answers: {} });
   }
   if (gameType === 'whos_spy') {
     const pairIdx = Math.floor(Math.random() * 10);
-    return JSON.stringify({ pairIdx, spySlot: 1, clues: [], votes: {}, phase: 'clue' });
+    return JSON.stringify({
+      ...metaPrefix,
+      pairIdx,
+      spySlot: 1,
+      clues: [],
+      votes: {},
+      tasks: {},
+      phase: 'clue',
+      log: variant === 'space_werewolf' ? '🚀 स्टारशिप मिशन शुरू! टास्क जांचें और वेयरवुल्फ़ पकड़ें!' : '',
+    });
   }
   if (gameType === 'lucky_bingo') {
-    return JSON.stringify({ called: [], log: 'नंबर चुनकर B-I-N-G-O शुरू करें!' });
+    return JSON.stringify({ ...metaPrefix, called: [], log: 'नंबर चुनकर B-I-N-G-O शुरू करें!' });
   }
   if (gameType === 'draw_guess') {
     const wordIdx = Math.floor(Math.random() * DRAW_WORD_BANK.length);
     return JSON.stringify({
+      ...metaPrefix,
       wordIdx,
       drawerSlot: 0,
       strokes: [],
@@ -323,6 +429,7 @@ function buildInitialBoardState(gameType: MultiplayerGameType): string {
   if (gameType === 'mic_grab') {
     const qIdx = Math.floor(Math.random() * QUIZ_ANSWER_INDICES.length);
     return JSON.stringify({
+      ...metaPrefix,
       phase: 'ready',
       openedAt: 0,
       grabbedByAccId: '',
@@ -332,7 +439,7 @@ function buildInitialBoardState(gameType: MultiplayerGameType): string {
       log: 'माइक बज़र राउंड शुरू हो रहा है — तैयार रहें!',
     });
   }
-  return JSON.stringify({ picks: {}, history: [] });
+  return JSON.stringify({ ...metaPrefix, picks: {}, history: [] });
 }
 
 function checkTicTacToeWinner(cells: (string | null)[]): {
@@ -427,7 +534,7 @@ function scheduleMicRoundOpen(matchId: string): void {
       if (state.phase !== 'ready') return;
       const updated: MultiplayerGameMatch = {
         ...current,
-        boardState: JSON.stringify({
+        boardState: withPreservedMeta(current.boardState, {
           ...state,
           phase: 'open',
           openedAt: Date.now(),
@@ -499,7 +606,136 @@ function applyMatchAction(
         status: winnerSymbol || isDraw ? 'finished' : 'playing',
         currentTurnAccId: nextTurnAccId,
         winnerAccId,
-        boardState: JSON.stringify({ cells: nextCells, winLine: line, isDraw }),
+        boardState: withPreservedMeta(match.boardState, { cells: nextCells, winLine: line, isDraw }),
+        updatedAt: now,
+      },
+    };
+  }
+
+  if (actionType === 'jackaroo_play') {
+    if (match.currentTurnAccId !== accId) {
+      return { error: 'अभी दूसरे खिलाड़ी की बारी है।' };
+    }
+    const state = JSON.parse(match.boardState) as {
+      hands?: Record<string, number[]>;
+      lastCard?: number | null;
+      log?: string;
+    };
+    const hands = { ...(state.hands || {}) };
+    const myHand = hands[accId] && hands[accId].length > 0 ? [...hands[accId]] : drawJackarooHand();
+    const cardIdx = Number(payload.cardIndex);
+    if (!Number.isInteger(cardIdx) || cardIdx < 0 || cardIdx >= myHand.length) {
+      return { error: 'अमान्य जैकरू कार्ड।' };
+    }
+    const cardVal = myHand[cardIdx];
+    const replacement = JACKAROO_CARD_DECK[Math.floor(Math.random() * JACKAROO_CARD_DECK.length)];
+    myHand[cardIdx] = replacement;
+    hands[accId] = myHand;
+
+    const myPlayer = match.players[myIdx];
+    let nextPos = myPlayer.position + cardVal;
+    if (nextPos > 24) nextPos = myPlayer.position;
+
+    const safeTiles = new Set([4, 10, 16, 22]);
+    let capturedName = '';
+    const updatedPlayers = match.players.map((p, idx) => {
+      if (idx === myIdx) return { ...p, position: nextPos, score: nextPos };
+      if (nextPos < 24 && !safeTiles.has(nextPos) && p.position === nextPos && nextPos > 0) {
+        capturedName = p.fullName;
+        return { ...p, position: 0, score: 0 };
+      }
+      return p;
+    });
+
+    const reachedFinish = nextPos === 24;
+    const keepTurn = (cardVal === 6 || Boolean(capturedName)) && !reachedFinish;
+    const nextTurnAccId = keepTurn ? accId : match.players[(myIdx + 1) % match.players.length].accId;
+    const logMsg = reachedFinish
+      ? `👑 ${myPlayer.fullName} ने कार्ड ${cardVal} से मार्बल होम पहुंचाया!`
+      : capturedName
+      ? `💥 ${myPlayer.fullName} ने कार्ड ${cardVal} चला और ${capturedName} की गोटी कैप्चर की (बोनस बारी)!`
+      : `🃏 ${myPlayer.fullName} ने कार्ड ${cardVal} चला (टाइल ${nextPos}/24)${keepTurn ? ' — बोनस चांस!' : ''}`;
+
+    return {
+      updated: {
+        ...match,
+        players: updatedPlayers,
+        status: reachedFinish ? 'finished' : 'playing',
+        winnerAccId: reachedFinish ? accId : '',
+        currentTurnAccId: nextTurnAccId,
+        boardState: withPreservedMeta(match.boardState, {
+          hands,
+          lastCard: cardVal,
+          log: logMsg,
+        }),
+        updatedAt: now,
+      },
+    };
+  }
+
+  if (actionType === 'alpaca_move') {
+    if (match.currentTurnAccId !== accId) {
+      return { error: 'अभी दूसरे अल्पाका की बारी है।' };
+    }
+    const moveType = String(payload.moveType || 'trot') as 'trot' | 'dash' | 'hop';
+    const state = JSON.parse(match.boardState) as {
+      stamina?: Record<string, number>;
+      lastMove?: string;
+      log?: string;
+    };
+    const staminaMap = { ...(state.stamina || {}) };
+    const myStamina = typeof staminaMap[accId] === 'number' ? staminaMap[accId] : 100;
+    const myPlayer = match.players[myIdx];
+
+    let step = 2;
+    let nextStamina = myStamina;
+    let bumpedName = '';
+
+    if (moveType === 'dash') {
+      if (myStamina < 25) return { error: 'टर्बो डैश के लिए कम से कम 25 स्टैमिना चाहिए!' };
+      step = 3 + Math.floor(Math.random() * 4);
+      nextStamina = Math.max(0, myStamina - 25);
+    } else if (moveType === 'hop') {
+      if (myStamina < 15) return { error: 'हॉप-पुश के लिए 15 स्टैमिना चाहिए!' };
+      step = 2 + Math.floor(Math.random() * 3);
+      nextStamina = Math.max(0, myStamina - 15);
+    } else {
+      step = 1 + Math.floor(Math.random() * 3);
+      nextStamina = Math.min(100, myStamina + 20);
+    }
+    staminaMap[accId] = nextStamina;
+
+    const nextPos = Math.min(24, myPlayer.position + step);
+    const updatedPlayers = match.players.map((p, idx) => {
+      if (idx === myIdx) return { ...p, position: nextPos, score: nextPos };
+      if (moveType === 'hop' && nextPos < 24 && Math.abs(p.position - nextPos) <= 2 && p.position > 1) {
+        bumpedName = p.fullName;
+        const pushedPos = Math.max(0, p.position - 2);
+        return { ...p, position: pushedPos, score: pushedPos };
+      }
+      return p;
+    });
+
+    const reachedFinish = nextPos >= 24;
+    const nextTurnAccId = match.players[(myIdx + 1) % match.players.length].accId;
+    const logMsg = reachedFinish
+      ? `🏆 ${myPlayer.fullName} का अल्पाका सबसे पहले फिनिश लाइन पार कर गया!`
+      : bumpedName
+      ? `🦙 ${myPlayer.fullName} ने Hop & Push किया (+${step}) और ${bumpedName} को पीछे धकेला!`
+      : `🦙 ${myPlayer.fullName}: ${moveType === 'dash' ? 'टर्बो डैश' : moveType === 'hop' ? 'क्रेज़ी हॉप' : 'सेफ़ ट्रॉट'} (+${step} टाइल · ⚡${nextStamina}%)`;
+
+    return {
+      updated: {
+        ...match,
+        players: updatedPlayers,
+        status: reachedFinish ? 'finished' : 'playing',
+        winnerAccId: reachedFinish ? accId : '',
+        currentTurnAccId: nextTurnAccId,
+        boardState: withPreservedMeta(match.boardState, {
+          stamina: staminaMap,
+          lastMove: moveType,
+          log: logMsg,
+        }),
         updatedAt: now,
       },
     };
@@ -546,7 +782,7 @@ function applyMatchAction(
         status: reachedFinish ? 'finished' : 'playing',
         winnerAccId: reachedFinish ? accId : '',
         currentTurnAccId: nextTurnAccId,
-        boardState: JSON.stringify({ lastDice: dice, log: logMsg }),
+        boardState: withPreservedMeta(match.boardState, { lastDice: dice, log: logMsg }),
         updatedAt: now,
       },
     };
@@ -583,7 +819,7 @@ function applyMatchAction(
         players: updatedPlayers,
         status: allDone ? 'finished' : 'playing',
         winnerAccId,
-        boardState: JSON.stringify({ answers: nextAnswers }),
+        boardState: withPreservedMeta(match.boardState, { answers: nextAnswers }),
         updatedAt: now,
       },
     };
@@ -597,10 +833,12 @@ function applyMatchAction(
     const state = JSON.parse(match.boardState) as {
       picks: Record<string, number[]>;
       history: string[];
+      roomDesign?: CustomGameRoomDesign;
     };
+    const totalRounds = Math.max(3, Math.min(7, Number(state.roomDesign?.rounds || 5)));
     const myPicks = state.picks[accId] || [];
     const currentRound = match.round || 1;
-    if (myPicks.includes(num) || myPicks.length >= 5 || myPicks.length >= currentRound) {
+    if (myPicks.includes(num) || myPicks.length >= totalRounds || myPicks.length >= currentRound) {
       return { error: 'इस राउंड का नंबर पहले ही चुना जा चुका है।' };
     }
 
@@ -631,7 +869,7 @@ function applyMatchAction(
         nextHistory.push(`राउंड ${currentRound}: बराबरी (${v0} = ${v1})`);
       }
 
-      if (currentRound >= 5) {
+      if (currentRound >= totalRounds) {
         status = 'finished';
         if (updatedPlayers[0].score > updatedPlayers[1].score) winnerAccId = updatedPlayers[0].accId;
         else if (updatedPlayers[1].score > updatedPlayers[0].score) winnerAccId = updatedPlayers[1].accId;
@@ -647,7 +885,7 @@ function applyMatchAction(
         round: nextRound,
         status,
         winnerAccId,
-        boardState: JSON.stringify({ picks: nextPicks, history: nextHistory }),
+        boardState: withPreservedMeta(match.boardState, { picks: nextPicks, history: nextHistory }),
         updatedAt: now,
       },
     };
@@ -659,8 +897,36 @@ function applyMatchAction(
       spySlot: number;
       clues: { accId: string; name: string; text: string }[];
       votes: Record<string, string>;
+      tasks?: Record<string, string[]>;
       phase: 'clue' | 'vote';
+      log?: string;
     };
+
+    if (actionType === 'space_task') {
+      const taskId = typeof payload.taskId === 'string' ? payload.taskId.trim().slice(0, 32) : '';
+      if (!taskId) return { error: 'अमान्य स्टारशिप टास्क।' };
+      const tasks = { ...(state.tasks || {}) };
+      const mine = new Set(tasks[accId] || []);
+      if (mine.has(taskId)) return { error: 'यह सिस्टम पहले ही ठीक किया जा चुका है।' };
+      mine.add(taskId);
+      tasks[accId] = Array.from(mine);
+      const updatedPlayers = match.players.map((p) =>
+        p.accId === accId ? { ...p, score: p.score + 15 } : p
+      );
+      return {
+        skipBotDelay: true,
+        updated: {
+          ...match,
+          players: updatedPlayers,
+          boardState: withPreservedMeta(match.boardState, {
+            ...state,
+            tasks,
+            log: `🚀 ${match.players[myIdx].fullName} ने ${taskId} सिस्टम चेक पूरा किया (+15)!`,
+          }),
+          updatedAt: now,
+        },
+      };
+    }
 
     if (actionType === 'spy_clue') {
       const clueText = typeof payload.clue === 'string' ? payload.clue.trim().slice(0, 120) : '';
@@ -676,7 +942,7 @@ function applyMatchAction(
       return {
         updated: {
           ...match,
-          boardState: JSON.stringify({
+          boardState: withPreservedMeta(match.boardState, {
             ...state,
             clues: nextClues,
             phase: allSubmitted ? 'vote' : 'clue',
@@ -709,12 +975,12 @@ function applyMatchAction(
           const firstCiv = match.players.find((p) => p.accId !== spyAccId);
           winnerAccId = firstCiv?.accId || '';
           updatedPlayers.forEach((p, idx) => {
-            if (p.accId !== spyAccId) updatedPlayers[idx] = { ...p, score: 100 };
+            if (p.accId !== spyAccId) updatedPlayers[idx] = { ...p, score: p.score + 100 };
           });
         } else {
           winnerAccId = spyAccId;
           const spyIdx = updatedPlayers.findIndex((p) => p.accId === spyAccId);
-          if (spyIdx !== -1) updatedPlayers[spyIdx] = { ...updatedPlayers[spyIdx], score: 100 };
+          if (spyIdx !== -1) updatedPlayers[spyIdx] = { ...updatedPlayers[spyIdx], score: updatedPlayers[spyIdx].score + 100 };
         }
       }
 
@@ -724,7 +990,7 @@ function applyMatchAction(
           players: updatedPlayers,
           status,
           winnerAccId,
-          boardState: JSON.stringify({ ...state, votes: nextVotes }),
+          boardState: withPreservedMeta(match.boardState, { ...state, votes: nextVotes }),
           updatedAt: now,
         },
       };
@@ -765,7 +1031,7 @@ function applyMatchAction(
         status: isFinished ? 'finished' : 'playing',
         winnerAccId,
         currentTurnAccId: nextTurnAccId,
-        boardState: JSON.stringify({
+        boardState: withPreservedMeta(match.boardState, {
           called: nextCalled,
           log: isFinished
             ? `🎉 B-I-N-G-O! नंबर ${num} पर 2 लाइनें पूरी हुईं!`
@@ -809,7 +1075,7 @@ function applyMatchAction(
         skipBotDelay: true,
         updated: {
           ...match,
-          boardState: JSON.stringify({ ...state, strokes: nextStrokes }),
+          boardState: withPreservedMeta(match.boardState, { ...state, strokes: nextStrokes }),
           updatedAt: now,
         },
       };
@@ -823,7 +1089,7 @@ function applyMatchAction(
         skipBotDelay: true,
         updated: {
           ...match,
-          boardState: JSON.stringify({ ...state, strokes: [] }),
+          boardState: withPreservedMeta(match.boardState, { ...state, strokes: [] }),
           updatedAt: now,
         },
       };
@@ -848,7 +1114,7 @@ function applyMatchAction(
         return {
           updated: {
             ...match,
-            boardState: JSON.stringify({
+            boardState: withPreservedMeta(match.boardState, {
               ...state,
               guesses: nextGuesses,
               log: `${match.players[myIdx].fullName}: "${guessRaw}"`,
@@ -874,7 +1140,7 @@ function applyMatchAction(
             players: updatedPlayers,
             status: 'finished',
             winnerAccId: sorted[0]?.accId || accId,
-            boardState: JSON.stringify({
+            boardState: withPreservedMeta(match.boardState, {
               ...state,
               guesses: nextGuesses,
               log: `🏆 ${match.players[myIdx].fullName} ने सही शब्द "${word.label}" पहचाना! मैच पूरा हुआ!`,
@@ -892,7 +1158,7 @@ function applyMatchAction(
           players: updatedPlayers,
           round: curRound + 1,
           currentTurnAccId: match.players[nextDrawerSlot].accId,
-          boardState: JSON.stringify({
+          boardState: withPreservedMeta(match.boardState, {
             wordIdx: nextWordIdx,
             drawerSlot: nextDrawerSlot,
             strokes: [],
@@ -939,7 +1205,7 @@ function applyMatchAction(
           ...match,
           players: updatedPlayers,
           currentTurnAccId: accId,
-          boardState: JSON.stringify({
+          boardState: withPreservedMeta(match.boardState, {
             ...state,
             phase: 'answering',
             grabbedByAccId: accId,
@@ -975,7 +1241,7 @@ function applyMatchAction(
             players: updatedPlayers,
             status: 'finished',
             winnerAccId: sorted[0]?.accId || accId,
-            boardState: JSON.stringify({
+            boardState: withPreservedMeta(match.boardState, {
               ...state,
               phase: 'ready',
               log: isCorrect
@@ -993,7 +1259,7 @@ function applyMatchAction(
           ...match,
           players: updatedPlayers,
           round: curRound + 1,
-          boardState: JSON.stringify({
+          boardState: withPreservedMeta(match.boardState, {
             phase: 'ready',
             openedAt: 0,
             grabbedByAccId: '',
@@ -1053,7 +1319,31 @@ function maybeScheduleBotTurn(matchId: string): void {
         botResult = applyMatchAction(current, BOT_ACC_ID, 'ttt_move', { cellIndex: pick });
       }
     } else if (current.gameType === 'ludo_sprint' && current.currentTurnAccId === BOT_ACC_ID) {
-      botResult = applyMatchAction(current, BOT_ACC_ID, 'ludo_roll', {});
+      const meta = parseMetaFromBoardState(current.boardState);
+      if (meta.variant === 'jackaroo') {
+        const st = JSON.parse(current.boardState) as { hands?: Record<string, number[]> };
+        const hand = st.hands?.[BOT_ACC_ID] || [1, 2, 4, 6];
+        const botPos = current.players.find((p) => p.accId === BOT_ACC_ID)?.position || 0;
+        let pickIdx = hand.findIndex((c) => botPos + c === 24);
+        if (pickIdx === -1) {
+          let bestVal = -1;
+          hand.forEach((v, idx) => {
+            if (botPos + v <= 24 && v > bestVal) {
+              bestVal = v;
+              pickIdx = idx;
+            }
+          });
+        }
+        if (pickIdx === -1) pickIdx = 0;
+        botResult = applyMatchAction(current, BOT_ACC_ID, 'jackaroo_play', { cardIndex: pickIdx });
+      } else if (meta.variant === 'crazy_alpaca') {
+        const st = JSON.parse(current.boardState) as { stamina?: Record<string, number> };
+        const stam = st.stamina?.[BOT_ACC_ID] ?? 100;
+        const moveType = stam >= 25 && Math.random() < 0.65 ? 'dash' : stam >= 15 && Math.random() < 0.4 ? 'hop' : 'trot';
+        botResult = applyMatchAction(current, BOT_ACC_ID, 'alpaca_move', { moveType });
+      } else {
+        botResult = applyMatchAction(current, BOT_ACC_ID, 'ludo_roll', {});
+      }
     } else if (current.gameType === 'lucky_bingo' && current.currentTurnAccId === BOT_ACC_ID) {
       const state = JSON.parse(current.boardState) as { called: number[] };
       const remaining = Array.from({ length: 25 }, (_, i) => i + 1).filter((n) => !state.called.includes(n));
@@ -1062,9 +1352,13 @@ function maybeScheduleBotTurn(matchId: string): void {
         botResult = applyMatchAction(current, BOT_ACC_ID, 'bingo_call', { number: pick });
       }
     } else if (current.gameType === 'number_clash') {
-      const state = JSON.parse(current.boardState) as { picks: Record<string, number[]> };
+      const state = JSON.parse(current.boardState) as {
+        picks: Record<string, number[]>;
+        roomDesign?: CustomGameRoomDesign;
+      };
+      const maxRounds = Math.max(3, Math.min(7, Number(state.roomDesign?.rounds || 5)));
       const botPicks = state.picks[BOT_ACC_ID] || [];
-      if (botPicks.length < (current.round || 1) && botPicks.length < 5) {
+      if (botPicks.length < (current.round || 1) && botPicks.length < maxRounds) {
         const avail = Array.from({ length: 15 }, (_, i) => i + 1).filter((n) => !botPicks.includes(n));
         if (avail.length > 0) {
           const pick = avail[Math.floor(Math.random() * avail.length)];
@@ -1151,7 +1445,9 @@ function createFreshMatch(
   fullName: string,
   level: number,
   avatarUrl: string,
-  withBot = false
+  withBot = false,
+  variant?: GameRoomVariant,
+  roomDesign?: CustomGameRoomDesign
 ): MultiplayerGameMatch {
   const meta = GAME_META[gameType];
   const matchId = `gm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1169,7 +1465,8 @@ function createFreshMatch(
     },
   ];
 
-  if (withBot) {
+  const shouldAddBot = Boolean(withBot || roomDesign?.allowBots);
+  if (shouldAddBot) {
     players.push({
       accId: BOT_ACC_ID,
       fullName: 'ACC Live Bot 🤖',
@@ -1181,24 +1478,31 @@ function createFreshMatch(
     });
   }
 
-  let boardState = buildInitialBoardState(gameType);
+  let boardState = buildInitialBoardState(gameType, variant, roomDesign, players);
   if (gameType === 'whos_spy' && players.length >= 2) {
     const parsed = JSON.parse(boardState);
     parsed.spySlot = Math.floor(Math.random() * players.length);
     boardState = JSON.stringify(parsed);
   }
 
+  const safeTitle =
+    roomDesign?.roomTitle && roomDesign.roomTitle.trim()
+      ? roomDesign.roomTitle.trim().slice(0, 120)
+      : `${getVariantTitle(gameType, variant)} #${matchId.slice(-4).toUpperCase()}`;
+  const safeMaxPlayers = Math.max(2, Math.min(4, Number(roomDesign?.maxPlayers || meta.maxPlayers)));
+  const safeEntryCoins = Math.max(0, Math.min(1000, Number(roomDesign?.entryCoins || 0)));
+
   return {
     id: matchId,
     gameType,
-    title: `${meta.title} #${matchId.slice(-4).toUpperCase()}`,
+    title: safeTitle,
     hostAccId: accId,
     hostName: fullName,
     status: players.length >= 2 ? 'playing' : 'waiting',
-    maxPlayers: meta.maxPlayers,
-    entryCoins: 0,
+    maxPlayers: safeMaxPlayers,
+    entryCoins: safeEntryCoins,
     prizeXp: meta.prizeXp,
-    prizeCoins: meta.prizeCoins,
+    prizeCoins: meta.prizeCoins + Math.round(safeEntryCoins * 0.5),
     players,
     currentTurnAccId: accId,
     boardState,
@@ -1350,6 +1654,11 @@ export function createGamesRouter(): express.Router {
 
   router.post('/quick-match', (req: Request, res: Response) => {
     const gameType = req.body?.gameType as MultiplayerGameType;
+    const variant = (req.body?.variant as GameRoomVariant) || gameType;
+    const roomDesign =
+      req.body?.roomDesign && typeof req.body.roomDesign === 'object'
+        ? (req.body.roomDesign as CustomGameRoomDesign)
+        : undefined;
     const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().slice(0, 64) : '';
     const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 120) : 'Player';
     const level = Number(req.body?.level || 1);
@@ -1362,14 +1671,15 @@ export function createGamesRouter(): express.Router {
     }
 
     if (!withBot) {
-      // Try pairing into an existing waiting room for this gameType
-      const openIdx = matchesStore.findIndex(
-        (m) =>
-          m.gameType === gameType &&
-          m.status === 'waiting' &&
-          m.players.length < m.maxPlayers &&
-          !m.players.some((p) => p.accId === accId)
-      );
+      // Try pairing into an existing public waiting room for this exact gameType + variant
+      const openIdx = matchesStore.findIndex((m) => {
+        if (m.gameType !== gameType || m.status !== 'waiting' || m.players.length >= m.maxPlayers) return false;
+        if (m.players.some((p) => p.accId === accId)) return false;
+        const meta = parseMetaFromBoardState(m.boardState);
+        if (meta.roomDesign?.privacy === 'private') return false;
+        const matchVariant = meta.variant || m.gameType;
+        return matchVariant === variant;
+      });
       if (openIdx !== -1) {
         const target = matchesStore[openIdx];
         const nextPlayers: GamePlayerState[] = [
@@ -1385,9 +1695,15 @@ export function createGamesRouter(): express.Router {
           },
         ];
         let nextBoardState = target.boardState;
+        const parsed = JSON.parse(target.boardState);
         if (target.gameType === 'whos_spy') {
-          const parsed = JSON.parse(target.boardState);
           parsed.spySlot = Math.floor(Math.random() * nextPlayers.length);
+          nextBoardState = JSON.stringify(parsed);
+        } else if (parsed.variant === 'jackaroo') {
+          parsed.hands = { ...(parsed.hands || {}), [accId]: drawJackarooHand() };
+          nextBoardState = JSON.stringify(parsed);
+        } else if (parsed.variant === 'crazy_alpaca') {
+          parsed.stamina = { ...(parsed.stamina || {}), [accId]: 100 };
           nextBoardState = JSON.stringify(parsed);
         }
         const updated: MultiplayerGameMatch = {
@@ -1407,7 +1723,7 @@ export function createGamesRouter(): express.Router {
       }
     }
 
-    const newMatch = createFreshMatch(gameType, accId, fullName, level, avatarUrl, withBot);
+    const newMatch = createFreshMatch(gameType, accId, fullName, level, avatarUrl, withBot, variant, roomDesign);
     matchesStore = [newMatch, ...matchesStore].slice(0, 60);
     schedulePersist();
     broadcastMatches(newMatch);
@@ -1419,20 +1735,29 @@ export function createGamesRouter(): express.Router {
 
   router.post('/create', (req: Request, res: Response) => {
     const gameType = req.body?.gameType as MultiplayerGameType;
+    const variant = (req.body?.variant as GameRoomVariant) || gameType;
+    const roomDesign =
+      req.body?.roomDesign && typeof req.body.roomDesign === 'object'
+        ? (req.body.roomDesign as CustomGameRoomDesign)
+        : undefined;
     const accId = typeof req.body?.accId === 'string' ? req.body.accId.trim().slice(0, 64) : '';
     const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 120) : 'Player';
     const level = Number(req.body?.level || 1);
     const avatarUrl = typeof req.body?.avatarUrl === 'string' ? req.body.avatarUrl.slice(0, 100000) : '';
+    const withBot = Boolean(req.body?.withBot || roomDesign?.allowBots);
 
     if (!gameType || !GAME_META[gameType] || !accId) {
       res.status(400).json({ ok: false, error: 'अमान्य गेम प्रकार या खिलाड़ी ID।' });
       return;
     }
 
-    const newMatch = createFreshMatch(gameType, accId, fullName, level, avatarUrl, false);
+    const newMatch = createFreshMatch(gameType, accId, fullName, level, avatarUrl, withBot, variant, roomDesign);
     matchesStore = [newMatch, ...matchesStore].slice(0, 60);
     schedulePersist();
     broadcastMatches(newMatch);
+    if (newMatch.status === 'playing') {
+      maybeScheduleBotTurn(newMatch.id);
+    }
     res.json({ ok: true, match: newMatch });
   });
 
@@ -1473,9 +1798,15 @@ export function createGamesRouter(): express.Router {
     ];
     const shouldStart = nextPlayers.length >= 2;
     let nextBoardState = match.boardState;
+    const parsed = JSON.parse(match.boardState);
     if (match.gameType === 'whos_spy' && shouldStart) {
-      const parsed = JSON.parse(match.boardState);
       parsed.spySlot = Math.floor(Math.random() * nextPlayers.length);
+      nextBoardState = JSON.stringify(parsed);
+    } else if (parsed.variant === 'jackaroo') {
+      parsed.hands = { ...(parsed.hands || {}), [accId]: drawJackarooHand() };
+      nextBoardState = JSON.stringify(parsed);
+    } else if (parsed.variant === 'crazy_alpaca') {
+      parsed.stamina = { ...(parsed.stamina || {}), [accId]: 100 };
       nextBoardState = JSON.stringify(parsed);
     }
 
@@ -1528,9 +1859,15 @@ export function createGamesRouter(): express.Router {
     ];
     const shouldStart = nextPlayers.length >= 2;
     let nextBoardState = match.boardState;
+    const parsed = JSON.parse(match.boardState);
     if (match.gameType === 'whos_spy' && shouldStart) {
-      const parsed = JSON.parse(match.boardState);
       parsed.spySlot = Math.floor(Math.random() * nextPlayers.length);
+      nextBoardState = JSON.stringify(parsed);
+    } else if (parsed.variant === 'jackaroo') {
+      parsed.hands = { ...(parsed.hands || {}), [BOT_ACC_ID]: drawJackarooHand() };
+      nextBoardState = JSON.stringify(parsed);
+    } else if (parsed.variant === 'crazy_alpaca') {
+      parsed.stamina = { ...(parsed.stamina || {}), [BOT_ACC_ID]: 100 };
       nextBoardState = JSON.stringify(parsed);
     }
 
@@ -1585,8 +1922,9 @@ export function createGamesRouter(): express.Router {
       res.status(403).json({ ok: false, error: 'आप इस मैच में नहीं हैं।' });
       return;
     }
-    const freshBoard = buildInitialBoardState(match.gameType);
+    const prevMeta = parseMetaFromBoardState(match.boardState);
     const resetPlayers = match.players.map((p) => ({ ...p, score: 0, position: 0 }));
+    const freshBoard = buildInitialBoardState(match.gameType, prevMeta.variant, prevMeta.roomDesign, resetPlayers);
     const nextStarter = resetPlayers[Math.floor(Math.random() * resetPlayers.length)]?.accId || resetPlayers[0].accId;
 
     let finalBoard = freshBoard;

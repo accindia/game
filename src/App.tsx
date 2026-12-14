@@ -8,7 +8,7 @@ import { AppFeedbackHost } from './components/AppFeedbackHost';
 import { ScreenBackgroundLayer } from './components/ScreenBackgroundLayer';
 import { GamingJoinModal } from './components/GamingJoinModal';
 import { getPrivacySafeDisplay } from './utils/privacyMask';
-import { ActiveWindow, Member, MultiplayerGameType, PartyRoomCategory, PlayerProfile, ScreenKey, SiteConfig } from './types';
+import { ActiveWindow, GameRoomVariant, Member, PartyRoomCategory, PlayerProfile, ScreenKey, SiteConfig } from './types';
 import { StorageService, subscribeToSync } from './services/storage';
 import { FirestoreService } from './services/firestore';
 import { ClubService, getLocalDateKey, getMsUntilNextLocalMidnight, hasClaimedAttendanceToday } from './services/clubService';
@@ -75,13 +75,7 @@ export default function App() {
     }
     return null;
   });
-  const [activeWindow, setActiveWindow] = useState<ActiveWindow>(() => {
-    const user = StorageService.getCurrentUser();
-    if (user && user.id !== 'mem-001' && user.id !== 'mem-002' && user.id !== 'mem-003') {
-      return 'dashboard';
-    }
-    return 'home';
-  });
+  const [activeWindow, setActiveWindow] = useState<ActiveWindow>('home');
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(() => StorageService.getSiteConfig());
   const [referralSponsor, setReferralSponsor] = useState<Member | null>(null);
   const [deviceKickoutAlertOpen, setDeviceKickoutAlertOpen] = useState(false);
@@ -89,14 +83,14 @@ export default function App() {
   const [regDefaultMode, setRegDefaultMode] = useState<'free_gaming' | 'paid_member'>('free_gaming');
   const [bgCustomizerOpen, setBgCustomizerOpen] = useState(false);
   const [clubInitialTab, setClubInitialTab] = useState<'party' | 'games' | 'entertainment' | 'growth'>('party');
-  const [clubInitialGame, setClubInitialGame] = useState<MultiplayerGameType | null>(null);
+  const [clubInitialGame, setClubInitialGame] = useState<GameRoomVariant | null>(null);
   const [clubInitialVoiceChannel, setClubInitialVoiceChannel] = useState<{ category: PartyRoomCategory; title: string } | null>(null);
   const [gamingAuthOpen, setGamingAuthOpen] = useState(false);
   const [gamingAuthTab, setGamingAuthTab] = useState<'register' | 'login'>('register');
   const [gamingAuthContext, setGamingAuthContext] = useState<string | undefined>(undefined);
   const [pendingGamingTarget, setPendingGamingTarget] = useState<{
     type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
-    gameId?: MultiplayerGameType;
+    gameId?: GameRoomVariant;
     voiceChannel?: { category: PartyRoomCategory; title: string };
   } | null>(null);
   const [weeklyModal, setWeeklyModal] = useState<{
@@ -132,10 +126,10 @@ export default function App() {
     FirestoreService.updateMember(member.accId, { uiPreferences: updatedPrefs }).catch(() => {});
   };
 
-  // When a user logs in for the first time or from outside, default to dashboard if on login/register
+  // When a user logs in for the first time or from outside, default to Home Page
   useEffect(() => {
     if (currentUser && (activeWindow === 'login' || activeWindow === 'register')) {
-      setActiveWindow('dashboard');
+      setActiveWindow('home');
     }
   }, [currentUser, activeWindow]);
 
@@ -426,7 +420,7 @@ export default function App() {
     // If user is already logged in, redirect auth forms
     if (currentUser) {
       if (windowName === 'login') {
-        setActiveWindow('dashboard');
+        setActiveWindow('home');
         scrollToTopSection(false);
         return;
       }
@@ -467,7 +461,7 @@ export default function App() {
     explicitLoginAccIdRef.current = accKey;
     weeklyPopupCheckedRef.current.delete(`${accKey}:${getLocalDateKey()}`);
     setCurrentUser(member);
-    handleNavigateWithScroll('dashboard');
+    handleNavigateWithScroll('home');
   };
 
   const handleRegistrationSuccess = (member: Member) => {
@@ -475,12 +469,12 @@ export default function App() {
     explicitLoginAccIdRef.current = accKey;
     weeklyPopupCheckedRef.current.delete(`${accKey}:${getLocalDateKey()}`);
     setCurrentUser(member);
-    handleNavigateWithScroll('dashboard');
+    handleNavigateWithScroll('home');
   };
 
   const executeGamingTarget = (target: {
     type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
-    gameId?: MultiplayerGameType;
+    gameId?: GameRoomVariant;
     voiceChannel?: { category: PartyRoomCategory; title: string };
   }) => {
     if (target.type === 'voice') {
@@ -518,7 +512,7 @@ export default function App() {
     contextLabel?: string,
     pendingTarget?: {
       type: 'voice' | 'game' | 'ranking' | 'tasks' | 'friends' | 'records';
-      gameId?: MultiplayerGameType;
+      gameId?: GameRoomVariant;
       voiceChannel?: { category: PartyRoomCategory; title: string };
     }
   ) => {
@@ -1107,8 +1101,7 @@ export default function App() {
             setPendingGamingTarget(null);
             executeGamingTarget(t);
           } else {
-            setClubInitialTab('games');
-            handleNavigateWithScroll('club');
+            handleNavigateWithScroll('home');
           }
         }}
       />
@@ -1146,18 +1139,16 @@ export default function App() {
 
               if (coinsAwarded > 0) {
                 showToast(
-                  `🎉 +${coinsAwarded} Coins आपके प्रोफाइल में Credit हो गए! गेमिंग पेज खुल रहा है...`,
+                  `🎉 +${coinsAwarded} Coins आपके प्रोफाइल में Credit हो गए!`,
                   'success',
                   3600
                 );
               } else {
-                showToast('आज का Weekly Reward पहले ही Claim हो चुका है! गेमिंग पेज खुल रहा है...', 'info', 2800);
+                showToast('आज का Weekly Reward पहले ही Claim हो चुका है!', 'info', 2800);
               }
-
-              setClubInitialTab('games');
-              setClubInitialGame(null);
-              setClubInitialVoiceChannel(null);
-              handleNavigateWithScroll('club');
+              if (activeWindow === 'login' || activeWindow === 'register') {
+                handleNavigateWithScroll('home');
+              }
             }}
           />
         )}
